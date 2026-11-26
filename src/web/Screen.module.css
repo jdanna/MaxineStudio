@@ -1,4 +1,5 @@
 .frame {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -9,7 +10,32 @@
 
 .canvas {
   display: block;
-  width: min(100cqw, 100cqh * 1131 / 632); /* the layout's view */
-  aspect-ratio: 1131 / 632;
   outline: none;
+}
+
+/* The layout's views */
+.landscape {
+  width: min(100cqw, 100cqh * 1131 / 632);
+  aspect-ratio: 1131 / 632;
+}
+
+.portrait {
+  width: min(100cqw, 100cqh * 603 / 1283);
+  aspect-ratio: 603 / 1283;
+}
+
+/* Hidden, at the top so the page doesn't scroll to it, and 16px so iOS doesn't zoom in on it */
+.typing {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  resize: none;
+  caret-color: transparent;
+  pointer-events: none;
 }

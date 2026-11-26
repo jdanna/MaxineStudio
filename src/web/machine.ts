@@ -50,8 +50,24 @@ const SPEED_INTERVAL_MS = 2000
 const FIELDS_PER_SECOND = 60000 / 1001
 const GZIP_MAGIC = 0x1f8b
 const SAVE_NVRAM = '_ZN15running_machine21emscripten_nvram_saveEv'
-const CANVAS_WIDTH = 1696 // 1.5 times the layout's view
-const CANVAS_HEIGHT = 948
+// 1.5 times the layout's views. A phone held upright gets the portrait one, and keeps it until the page reloads,
+// because the view is picked when MAME starts.
+// edit is where Color Edit sits, as fractions of the view, from artwork/make_layout.py.
+const VIEWS = {
+  landscape: { name: 'MAXINE', width: 1696, height: 948, edit: { left: 528 / 1131, top: 0, right: 1, bottom: 452 / 632 } },
+  portrait: { name: 'MAXINE Portrait', width: 904, height: 1924, edit: { left: 0, top: 526 / 1283, right: 1, bottom: 978 / 1283 } }
+}
+export type Orientation = keyof typeof VIEWS
+
+/** Whether a point on the canvas, as fractions of its size, is over Color Edit. */
+export function overColorEdit(orientation: Orientation, x: number, y: number): boolean {
+  const { left, top, right, bottom } = VIEWS[orientation].edit
+  return x >= left && x < right && y >= top && y < bottom
+}
+
+export function currentOrientation(): Orientation {
+  return innerHeight > innerWidth ? 'portrait' : 'landscape'
+}
 // What the driver prints after an export button saves a pair, as in src/main/emulator.ts
 const EXPORT_LINE = /MAXINE_EXPORT (\d+(-640x480)?\.png)\s*$/
 const EXPORT_KINDS = ['video', 'key']
@@ -121,7 +137,8 @@ class Machine {
     return this.module !== null
   }
 
-  async start(canvas: HTMLCanvasElement): Promise<void> {
+  async start(canvas: HTMLCanvasElement, orientation: Orientation): Promise<void> {
+    const view = VIEWS[orientation]
     hooks.status('Downloading the emulator…')
     const manifest = (await (await fetchChecked(`${ASSETS}manifest.json`)).json()) as Manifest
 
@@ -167,7 +184,8 @@ class Machine {
           // This page's clock paces the machine, and MAME's own throttle would spin on the only thread
           '-nothrottle',
           '-video', 'accel',
-          '-resolution', `${CANVAS_WIDTH}x${CANVAS_HEIGHT}`
+          '-view', view.name,
+          '-resolution', `${view.width}x${view.height}`
         ],
         print: (line) => this.receive(line),
         printErr: (line) => this.receive(line),
@@ -283,6 +301,7 @@ class Machine {
     location.reload()
   }
 
+  /** Typed in at the machine's pace. \n is NEW LINE and \b is Backspace. */
   paste(text: string): void {
     this.module?.cwrap('maxine_paste', null, ['string'])(text)
   }

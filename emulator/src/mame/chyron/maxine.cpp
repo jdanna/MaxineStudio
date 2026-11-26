@@ -1241,7 +1241,17 @@ TIMER_CALLBACK_MEMBER(maxine_state::field_tick)
 #if defined(__EMSCRIPTEN__)
 	if (!s_page_paste.empty())
 	{
-		paste_text(s_page_paste);
+		// A phone's keyboard sends Backspace as \b, in order with the text, and the MAXINE's Backspace is '^'
+		size_t start = 0;
+		for (size_t i = 0; i <= s_page_paste.size(); i++)
+		{
+			if (i < s_page_paste.size() && s_page_paste[i] != '\b')
+				continue;
+			paste_text(s_page_paste.substr(start, i - start));
+			if (i < s_page_paste.size())
+				m_paste_queue.push_back(0x5e);
+			start = i + 1;
+		}
 		s_page_paste.clear();
 	}
 #else

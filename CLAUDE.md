@@ -383,6 +383,16 @@ npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
 - The web disk is a writable copy in Emscripten's MEMFS, saved whole to IndexedDB. Don't go back to a read-only disk with a MAME
   diff: an uncompressed CHD counts as writeable however it's opened, and with `harddriv.cpp` patched to force a diff, the second
   boot threw a C++ exception. `src/web` has its own startup page, styled after retrograde.tools, and a small top bar. Its teal icon comes from `make-icon.py --web`, which also writes the 32 px and Apple PNGs and `public/favicon.ico` that link unfurls (Slack and the like) use, and `public/icon-512.png`, the `og:image` thumbnail that `vite.web.config.ts` fills in as an absolute URL, and the desktop icon stays red. It doesn't use the Emulator tab or `window.maxine`.
+- The web page has its own layout, `emulator/artwork/web/default.lay`, which `build-web.mjs` serves under the usual name.
+  It adds a second view, `MAXINE Portrait` (2026-11-06), for phones: both screens full width, one above the other, and
+  the keyboard packed tight, with the main cluster on top without its empty row. The page passes `-view` for it when the
+  window is taller than wide at Start, and keeps it until reload. The desktop's `artwork/maxine/default.lay` has only
+  `MAXINE`, so its menus are unchanged. The canvas aspect in `Screen.module.css` and the Color Edit area in `machine.ts`
+  have to match each view's bounds.
+- A touch on Color Edit focuses a hidden textarea in `Screen.tsx`, which brings up the phone's keyboard. What's typed goes
+  through `maxine_paste`, where `\b` is Backspace (web only, in `maxine.cpp`). The touch still reaches the canvas and
+  the tablet. It listens on the window in the capture phase, because SDL stops the canvas's events, and focuses again
+  on the click, because the browser's mouse events for the touch focus the canvas.
 - Test the web page with `npm run test:web`. In headless Chrome a synthetic key can set `document.hidden`, which stops the
   frames and so the machine, and looks like a firmware hang. `web-boot.mjs` has the flags that prevent it.
 - Headless screenshots time out on Linux once the hidden window has updated. Use `xvfb-run -a node

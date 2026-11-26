@@ -23,7 +23,8 @@ const OUT = join(SITE, 'emulator')
 const IMAGES = ['maxine-web.chd', 'maxine-default.chd']
 // Paths in the emulator's file system, which the page fetches and writes there before it starts
 const FILES = {
-  'artwork/maxine/default.lay': join(EMULATOR, 'artwork/maxine/default.lay'),
+  // The web layout adds a portrait view for phones, under the name MAME looks for
+  'artwork/maxine/default.lay': join(EMULATOR, 'artwork/web/default.lay'),
   'plugins/boot.lua': join(TREE, 'plugins/boot.lua'),
   'plugins/layout/init.lua': join(TREE, 'plugins/layout/init.lua'),
   'plugins/layout/plugin.json': join(TREE, 'plugins/layout/plugin.json')

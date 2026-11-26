@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ui from '@renderer/components/ui.module.css'
 import Landing from './Landing'
-import { machine, onSpeed, onState, onStatus } from './machine'
+import { currentOrientation, machine, onSpeed, onState, onStatus, type Orientation } from './machine'
 import Screen from './Screen'
 import { hasSavedDisk } from './store'
 import styles from './WebApp.module.css'
@@ -15,6 +15,7 @@ export default function WebApp(): JSX.Element {
   const [saved, setSaved] = useState(false)
   const [speed, setSpeed] = useState<number | null>(null)
   const [videoInput, setVideoInput] = useState('')
+  const [orientation, setOrientation] = useState<Orientation>(currentOrientation)
   const screen = useRef<HTMLCanvasElement>(null)
   const picker = useRef<HTMLInputElement>(null)
 
@@ -27,8 +28,10 @@ export default function WebApp(): JSX.Element {
 
   const start = async (): Promise<void> => {
     setBusy(true)
+    const now = currentOrientation()
+    setOrientation(now)
     try {
-      await machine.start(screen.current!)
+      await machine.start(screen.current!, now)
       setStatus('')
       screen.current!.focus()
     } catch (err) {
@@ -91,7 +94,7 @@ export default function WebApp(): JSX.Element {
         <span className={styles.status}>{status}</span>
         {speed !== null && <span className={`${ui.mono} ${styles.speed}`}>{speed}%</span>}
       </header>
-      <Screen ref={screen} />
+      <Screen ref={screen} orientation={orientation} />
       {!running && <Landing busy={busy} status={status} saved={saved} onStart={start} onReset={reset} />}
     </div>
   )

@@ -25,8 +25,8 @@ const EXIT_TIMEOUT_MS = 5000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** Polls until `get` returns something truthy, so no wait here is unbounded. */
-async function poll(get, what, failed) {
-  const deadline = Date.now() + LAUNCH_TIMEOUT_MS
+async function poll(get, what, failed, timeout = LAUNCH_TIMEOUT_MS) {
+  const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
     const crash = failed()
     if (crash) throw new Error(crash)
@@ -40,16 +40,18 @@ async function poll(get, what, failed) {
 /**
  * Launches the app and resolves to a small driving API. Every run gets a fresh
  * profile in the temp folder, so persisted stores start at their defaults and
- * the real userData and temp folder are never touched.
+ * the real userData and temp folder are never touched. `profileName` starts the
+ * profile folder's name, `env` adds to the app's environment, and `timeout` is
+ * how long each launch stage may take, in ms.
  */
-export async function launch({ show = false, keepProfile = false, binary = null } = {}) {
+export async function launch({ show = false, keepProfile = false, binary = null, profileName = 'maxine-headless-', env: extraEnv = {}, timeout = LAUNCH_TIMEOUT_MS } = {}) {
   const mainEntry = join(ROOT, 'out/main/index.js')
   if (!binary && !existsSync(mainEntry)) throw new Error('No build in out/ — run `npm run build` first.')
 
-  const profile = mkdtempSync(join(tmpdir(), 'maxine-headless-'))
+  const profile = mkdtempSync(join(tmpdir(), profileName))
 
   // The VS Code extension host sets this, and Electron then runs as plain Node
-  const env = { ...process.env, HEADLESS_TEMP_DIR: profile }
+  const env = { ...process.env, HEADLESS_TEMP_DIR: profile, ...extraEnv }
   delete env.ELECTRON_RUN_AS_NODE
 
   // Under plain Node the `electron` package exports the path of the real binary.
@@ -95,7 +97,8 @@ export async function launch({ show = false, keepProfile = false, binary = null 
       return existsSync(file) ? readFileSync(file, 'utf8').split('\n')[0].trim() : null
     },
     'the DevTools port',
-    crashed
+    crashed,
+    timeout
   )
   const target = await poll(
     async () => {
@@ -104,7 +107,8 @@ export async function launch({ show = false, keepProfile = false, binary = null 
       return list.find((t) => t.type === 'page')
     },
     'the app page',
-    crashed
+    crashed,
+    timeout
   )
 
   const ws = new WebSocket(target.webSocketDebuggerUrl)
@@ -147,7 +151,7 @@ export async function launch({ show = false, keepProfile = false, binary = null 
   }
 
   // Parsing starts as soon as the page script runs, so wait for React to mount
-  await poll(() => evaluate(`!!document.querySelector('header')`), 'the app to render', crashed)
+  await poll(() => evaluate(`!!document.querySelector('header')`), 'the app to render', crashed, timeout)
   if (!show && !binary && windowVisible !== false) {
     await poll(() => windowVisible !== null, 'the window state', crashed)
     if (windowVisible) throw new Error('The window became visible — hide-window.cjs did not take effect.')
@@ -157,6 +161,10 @@ export async function launch({ show = false, keepProfile = false, binary = null 
     profile,
     cdp,
     evaluate,
+    /** Resolves when the app has exited. */
+    exited: gone,
+    /** The app's last 2000 characters of stderr. */
+    stderr: () => stderr,
 
     /** A real file drop at the middle of the window, so webUtils.getPathForFile
      *  sees an actual path. Stands in for the native open dialog. */

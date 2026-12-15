@@ -1,0 +1,2 @@
+# The Dockerfiles copy nothing in, so the build context stays empty instead of sending the MAME trees
+*

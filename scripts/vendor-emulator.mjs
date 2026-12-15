@@ -11,7 +11,8 @@
  * Linux builds in Docker on Ubuntu 22.04 (emulator/Dockerfile.linux), which works from a Mac as well
  * and keeps the binary off this computer's newer glibc. MAXINE_NATIVE_BUILD=1 builds here instead.
  * A Mac build is arm64 only, and builds natively. Windows cross-compiles in Docker, from a Mac or Linux
- * (emulator/Dockerfile.windows). Each build runs scripts/build-ffmpeg.sh for its ffmpeg.
+ * (emulator/Dockerfile.windows). On Windows itself this only checks a build copied in from there, as CI does
+ * (.github/workflows/package.yml). Each build runs scripts/build-ffmpeg.sh for its ffmpeg.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -153,6 +154,14 @@ function bundleDylibs(dest) {
   }
 }
 
+/** Windows has no build of its own: the folder comes from a cross-compile on Linux or a Mac. */
+function useWindowsBuild(dest) {
+  if (!existsSync(dest)) {
+    throw new Error(`The Windows emulator cross-compiles in Docker on Linux or a Mac (node scripts/vendor-emulator.mjs win32 x64 there). Copy its ${relative(ROOT, dest)} here first.`)
+  }
+  console.log('  built on another computer')
+}
+
 function vendorMac(dest) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('The Mac emulator has to be built on an Apple Silicon Mac.')
   run(join(EMULATOR, 'build.sh'), [])
@@ -190,7 +199,7 @@ if (!(platform === 'darwin' && arch === 'arm64') && !(platform === 'win32' && ar
 const dest = join(ROOT, 'resources', 'emulator', `${platform}-${arch}`)
 console.log(`Emulator for ${platform}-${arch}`)
 if (platform === 'linux') vendorLinux(dest)
-else if (platform === 'win32') vendorWindows(dest)
+else if (platform === 'win32') process.platform === 'win32' ? useWindowsBuild(dest) : vendorWindows(dest)
 else vendorMac(dest)
 check(dest, platform, arch)
 console.log(`  ${relative(ROOT, dest)}`)

@@ -26,7 +26,10 @@
     "build:web": "node scripts/build-web.mjs",
     "deploy:web": "npm run build:web && npx wrangler pages deploy dist-web --project-name maxine-emulator --branch main",
     "preview:web": "node scripts/headless/web-server.mjs",
-    "test:web": "node scripts/headless/web-boot.mjs"
+    "test:web": "node scripts/headless/web-boot.mjs",
+    "dev:both": "vite --config vite.both.config.ts",
+    "build:both": "vite build --config vite.both.config.ts",
+    "deploy:both": "npm run build:both && npx wrangler pages deploy dist-both --project-name preread --branch main"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

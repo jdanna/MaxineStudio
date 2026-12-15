@@ -404,6 +404,9 @@ npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
   through `maxine_paste`, where `\b` is Backspace (web only, in `maxine.cpp`). The touch still reaches the canvas and
   the tablet. It listens on the window in the capture phase, because SDL stops the canvas's events, and focuses again
   on the click, because the browser's mouse events for the touch focus the canvas.
+- `src/both/` is preread.retrograde.tools, a static landing page for both emulators: BVE-9100 on the left, MAXINE! on
+  the right, linking to bve.retrograde.tools and maxine.retrograde.tools. Nothing of either emulator is in it.
+  `npm run dev:both` serves it on port 5190 and `npm run deploy:both` sends it to the classic Pages project `preread`.
 - Test the web page with `npm run test:web`. In headless Chrome a synthetic key can set `document.hidden`, which stops the
   frames and so the machine, and looks like a firmware hang. `web-boot.mjs` has the flags that prevent it.
 - Headless screenshots time out on Linux once the hidden window has updated. Use `xvfb-run -a node

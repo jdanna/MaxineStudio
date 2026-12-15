@@ -1,0 +1,627 @@
+/* Both emulators on one landing page, in the style of their own (retrograde.tools colours and nav) */
+:root {
+  --bg: #080810;
+  --surface: #0f0f1a;
+  --border: rgba(255, 255, 255, 0.07);
+  --teal: #00d4aa;
+  --teal-dim: #00b891;
+  --blue: #2a8fe8;
+  --blue-dim: #1f7bd0;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --subtle: #64748b;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+/* Blue behind the BVE-9100 on the left, teal behind the MAXINE! on the right */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 38% 55% at 72% 48%, rgba(0, 212, 170, 0.1) 0%, rgba(0, 212, 170, 0.05) 38%, transparent 100%),
+    radial-gradient(ellipse 38% 55% at 28% 48%, rgba(42, 143, 232, 0.11) 0%, rgba(42, 143, 232, 0.05) 38%, transparent 100%);
+}
+
+a {
+  color: inherit;
+}
+
+/* ---- Nav, as on the emulators' pages ------------------------------------------------------------------------ */
+
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 64px;
+  padding: 0 40px;
+  background: rgba(8, 8, 16, 0.85);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.logo {
+  height: 37px;
+}
+
+.wordmark {
+  height: 26px;
+}
+
+.navlinks {
+  display: flex;
+  gap: 28px;
+}
+
+.navlink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+.navlink:hover {
+  color: var(--text);
+}
+
+.navicon {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---- Hero ---------------------------------------------------------------------------------------------------- */
+
+.hero {
+  padding: 72px 24px 48px;
+  text-align: center;
+}
+
+.eyebrow {
+  margin-bottom: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--teal);
+}
+
+h1 {
+  font-size: clamp(36px, 5vw, 60px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  margin-bottom: 18px;
+}
+
+.gradient {
+  background: linear-gradient(120deg, var(--blue) 10%, var(--teal) 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.sub {
+  max-width: 640px;
+  margin: 0 auto;
+  font-size: 19px;
+  line-height: 1.65;
+  color: #cbd5e1;
+}
+
+/* ---- The two machines ---------------------------------------------------------------------------------------- */
+
+.machines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 40px 72px;
+}
+
+.machine {
+  --accent: var(--teal);
+  --accent-dim: var(--teal-dim);
+  --glow: rgba(0, 212, 170, 0.14);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  transition: border-color 0.25s, box-shadow 0.25s, transform 0.25s;
+}
+
+.machine.bve {
+  --accent: var(--blue);
+  --accent-dim: var(--blue-dim);
+  --glow: rgba(42, 143, 232, 0.16);
+}
+
+.machine:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  box-shadow: 0 24px 80px -20px var(--glow);
+  transform: translateY(-2px);
+}
+
+/* The screenshot, fading into the card at the bottom */
+.shot {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9.5;
+  overflow: hidden;
+  background: #000;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  transition: transform 0.6s ease;
+}
+
+.machine:hover .shot img {
+  transform: scale(1.025);
+}
+
+.shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 55%, var(--surface) 100%);
+  pointer-events: none;
+}
+
+/* A container, so the GitHub button can drop its label when the card is narrow */
+.body {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 0 32px 32px;
+}
+
+/* The icon sits over the screenshot's edge */
+.badge {
+  width: 72px;
+  height: 72px;
+  margin-top: -44px;
+  margin-bottom: 18px;
+  filter: drop-shadow(0 10px 28px var(--glow)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.6));
+}
+
+.kind {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.machine h2 {
+  margin-bottom: 10px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.desc {
+  margin-bottom: 18px;
+  font-size: 15px;
+  line-height: 1.65;
+  color: #cbd5e1;
+}
+
+.features {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 28px;
+  padding: 0;
+  list-style: none;
+}
+
+.features li {
+  position: relative;
+  padding-left: 22px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.features li::before {
+  content: '';
+  position: absolute;
+  top: 0.62em;
+  left: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+/* At the foot of the card, so both rows of buttons line up. One row, except on a phone */
+.actions {
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.launch,
+.secondary {
+  padding: 12px 20px;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.launch {
+  flex: 1;
+  color: #000;
+  background: var(--accent);
+}
+
+.launch:hover {
+  background: var(--accent-dim);
+}
+
+.secondary {
+  padding: 11px 19px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.secondary:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* Quieter than Desktop app: no border until hovered */
+.github {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.github svg {
+  width: 17px;
+  height: 17px;
+}
+
+@container (max-width: 450px) {
+  .github {
+    padding: 11px 13px;
+  }
+
+  .github .label {
+    display: none;
+  }
+}
+
+.github:hover {
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.launch:focus-visible,
+.secondary:focus-visible,
+.github:focus-visible,
+.navlink:focus-visible,
+.brand:focus-visible,
+.footer a:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+/* ---- The desktop apps: video files as tape machines, and how the two connect ----------------------------------------------------------------------------- */
+
+.together {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
+  width: calc(100% - 80px);
+  max-width: 1120px;
+  margin: 0 auto 80px;
+  padding: 40px 48px;
+  background: linear-gradient(110deg, rgba(42, 143, 232, 0.06), rgba(0, 212, 170, 0.05)), var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+
+.together h2 {
+  margin-bottom: 12px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.together h3 {
+  margin: 24px 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.together p:not(.eyebrow) {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* The screenshot, framed like a window, with its caption under it */
+.desktop-shot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-decoration: none;
+}
+
+.desktop-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  box-shadow: 0 20px 60px -18px rgba(42, 143, 232, 0.3), 0 8px 24px rgba(0, 0, 0, 0.5);
+  transition: border-color 0.25s, transform 0.25s;
+}
+
+.desktop-shot:hover img {
+  border-color: rgba(42, 143, 232, 0.45);
+  transform: translateY(-2px);
+}
+
+.caption {
+  font-size: 12px;
+  text-align: center;
+  color: var(--subtle);
+}
+
+.desktop-shot:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 6px;
+  border-radius: 10px;
+}
+
+.flow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 460px;
+  margin-top: 22px;
+}
+
+.node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.node img {
+  width: 52px;
+  height: 52px;
+}
+
+.links {
+  display: grid;
+  flex: 1;
+  gap: 18px;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+/* A line with an arrowhead, blue at the BVE-9100 end and teal at the MAXINE! end */
+.link i {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, var(--blue), var(--teal));
+}
+
+.link i::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  border: 5px solid transparent;
+}
+
+.link.right i::after {
+  right: -6px;
+  border-left: 7px solid var(--teal);
+}
+
+.link.left i::after {
+  left: -6px;
+  border-right: 7px solid var(--blue);
+}
+
+/* ---- Footer, as on the emulators' pages ---------------------------------------------------------------------- */
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 28px;
+  margin-top: auto;
+  padding: 28px 40px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--subtle);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+
+.footer a {
+  color: var(--subtle);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+.footer a:hover {
+  color: var(--muted);
+}
+
+/* ---- Narrow windows ------------------------------------------------------------------------------------------ */
+
+@media (max-width: 960px) {
+  .machines {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+  }
+
+  .together {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    max-width: 640px;
+  }
+}
+
+@media (max-width: 760px) {
+  .nav {
+    padding: 0 16px;
+  }
+
+  .navlinks {
+    gap: 20px;
+  }
+
+  .wordmark,
+  .homelink {
+    display: none;
+  }
+
+  .hero {
+    padding: 48px 16px 36px;
+  }
+
+  .machines {
+    padding: 0 16px 48px;
+  }
+
+  .body {
+    padding: 0 22px 24px;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  .launch {
+    flex-basis: 100%;
+  }
+
+  .secondary {
+    flex: 1;
+  }
+
+  .together {
+    width: calc(100% - 32px);
+    margin-bottom: 48px;
+    padding: 28px 22px;
+  }
+
+  .footer {
+    flex-direction: column;
+    padding: 24px 16px;
+    text-align: center;
+  }
+
+  .footer-links {
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .machine,
+  .shot img,
+  .desktop-shot img {
+    transition: none;
+  }
+
+  .machine:hover,
+  .machine:hover .shot img,
+  .desktop-shot:hover img {
+    transform: none;
+  }
+}

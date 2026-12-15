@@ -8,7 +8,7 @@
 #   - ffmpeg for captures in build-ffmpeg/linux-<arch> (npm run build:ffmpeg)
 # Run it again at any time. It skips what is already done. It asks for your password for apt.
 #
-#   scripts/setup/linux.sh
+#   npm run setup            (or, with no Node yet: scripts/setup/linux.sh)
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)

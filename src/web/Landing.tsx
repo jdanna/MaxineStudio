@@ -45,6 +45,7 @@ export default function Landing({ busy, status, saved, onStart, onReset }: Props
       </nav>
 
       <main className={styles.hero}>
+        <img className={styles.screenshot} src={screenshot} alt="" />
         <img className={styles.icon} src={icon} alt="" />
         <h1 className={styles.title}>
           <span className={styles.gradient}>MAXINE! Emulator</span>
@@ -68,14 +69,6 @@ export default function Landing({ busy, status, saved, onStart, onReset }: Props
           </button>
         )}
       </main>
-
-      <img
-        className={styles.screenshot}
-        src={screenshot}
-        width={1580}
-        height={883}
-        alt="The emulator running Message Compose, with CHYRON MAXINE! in colour on the second screen and the key panel below"
-      />
 
       <section className={styles.features}>
         {FEATURES.map(([title, text]) => (

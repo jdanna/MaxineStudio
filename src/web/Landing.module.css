@@ -115,6 +115,29 @@
   text-align: center;
 }
 
+/* Screened over the page, so its blacks vanish and the glow shows through, and masked so it has no edges */
+.screenshot {
+  position: absolute;
+  top: 0;
+  bottom: -40px;
+  left: 50%;
+  width: 100%;
+  max-width: 1180px;
+  height: calc(100% + 40px);
+  object-fit: cover;
+  object-position: 50% 0;
+  transform: translateX(-50%);
+  filter: blur(1.5px);
+  opacity: 0.3;
+  mix-blend-mode: screen;
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.75) 40%, rgba(0, 0, 0, 0.25) 72%, transparent 100%);
+  pointer-events: none;
+}
+
+.hero > :not(.screenshot) {
+  position: relative;
+}
+
 .icon {
   width: 112px;
   height: 112px;
@@ -142,7 +165,7 @@
   margin-bottom: 36px;
   font-size: 19px;
   line-height: 1.65;
-  color: var(--muted);
+  color: #cbd5e1;
 }
 
 /* Wraps to two rows on a narrow phone */
@@ -204,7 +227,7 @@
   min-height: 21px;
   margin-top: 14px;
   font-size: 13px;
-  color: var(--subtle);
+  color: var(--muted);
 }
 
 .reset {
@@ -221,18 +244,6 @@
 
 .reset:hover {
   color: var(--text);
-}
-
-.screenshot {
-  position: relative;
-  display: block;
-  flex-shrink: 0;
-  width: calc(100% - 80px);
-  max-width: 900px;
-  height: auto;
-  margin: 12px auto 48px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
 }
 
 .features {
@@ -359,10 +370,6 @@
 }
 
 @media (max-width: 760px) {
-  .screenshot {
-    width: calc(100% - 32px);
-  }
-
   .features {
     grid-template-columns: 1fr;
     padding: 0 16px 48px;

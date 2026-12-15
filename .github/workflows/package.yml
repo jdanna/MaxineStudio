@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   package:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
@@ -160,6 +161,34 @@ jobs:
             dist/*-setup.exe
             dist/*.png
           compression-level: 0
+
+  # Ubuntu 24.04 lets a program make a user namespace, which Chromium's sandbox needs, only if an AppArmor profile allows it.
+  # The deb installs build/apparmor-profile.tpl for that. 22.04 above skips the profile.
+  deb-on-ubuntu-24:
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - run: npm ci
+      - name: Install the deb and start it
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./dist/*.deb
+          cat /etc/apparmor.d/maxine-studio
+          rm dist/*.png
+          xvfb-run -a npm run test:package -- "/opt/MAXINE Studio/maxine-studio" dist/linux-ubuntu-24.png
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-on-ubuntu-24
+          path: dist/*.png
 
   release:
     needs: [package, windows]

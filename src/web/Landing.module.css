@@ -145,7 +145,16 @@
   color: var(--muted);
 }
 
-.start {
+/* Wraps to two rows on a narrow phone */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.start,
+.download {
   min-width: 200px;
   padding: 13px 32px;
   border: 0;
@@ -163,7 +172,23 @@
   background: var(--accent-dim);
 }
 
+/* Same size as Start, outlined so Start stays the main action */
+.download {
+  padding: 12px 31px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+  text-decoration: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.download:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.07);
+}
+
 .start:focus-visible,
+.download:focus-visible,
 .reset:focus-visible,
 .navLink:focus-visible {
   outline: 2px solid var(--text);

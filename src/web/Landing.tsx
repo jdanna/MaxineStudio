@@ -50,9 +50,14 @@ export default function Landing({ busy, status, saved, onStart, onReset }: Props
         </h1>
         <p className={styles.sub}>The Chyron MAXINE! emulated in full and running in your browser.</p>
 
-        <button className={styles.start} disabled={busy} onClick={onStart}>
-          {busy ? 'Starting…' : saved ? 'Continue' : 'Start emulator'}
-        </button>
+        <div className={styles.actions}>
+          <button className={styles.start} disabled={busy} onClick={onStart}>
+            {busy ? 'Starting…' : 'Launch in browser'}
+          </button>
+          <a className={styles.download} href={RELEASES}>
+            Get the desktop app
+          </a>
+        </div>
         <p className={styles.status} role="status">
           {status || 'Additional fonts coming soon...'}
         </p>

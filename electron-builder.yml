@@ -1,4 +1,7 @@
 afterPack: build/afterPackHook.js
+# The static AppImage runtime, which needs no libfuse2 on the user's system
+toolsets:
+  appimage: "1.0.3"
 appId: com.retrograde.maxinestudio
 productName: MAXINE Studio
 directories:
@@ -30,7 +33,10 @@ nsis:
   createDesktopShortcut: always
 mac:
   category: public.app-category.utilities
-  identity: null
+  # Ad-hoc signed, with no Apple certificate: Apple Silicon won't run an unsigned app at all.
+  # The hardened runtime would need the library-validation entitlement for that.
+  identity: "-"
+  hardenedRuntime: false
   extraResources:
     - from: resources/python/darwin-arm64/python
       to: python
@@ -54,9 +60,17 @@ linux:
       to: emulator
     - from: resources/icon.png
       to: icon.png
+  maintainer: Joey D'Anna
   target:
     - target: AppImage
       arch:
         - x64
+    - target: deb
+      arch:
+        - x64
+deb:
+  packageName: maxine-studio
+  artifactName: ${name}_${version}_amd64.${ext}
+  appArmorProfile: build/apparmor-profile.tpl
 npmRebuild: false
 publish: null

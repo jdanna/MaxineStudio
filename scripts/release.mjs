@@ -51,6 +51,11 @@ function collect({ distDir, releaseDir, version }) {
     process.exit(1)
   }
 
+  // No Mac has built the deb yet, so a release without one goes on
+  const deb = findFile(distDir, (f) => f.endsWith('.deb'))
+  if (deb) found.deb = deb
+  else console.warn('\nNo .deb in dist/, so the release has none')
+
   fs.mkdirSync(releaseDir, { recursive: true })
   const manifest = {}
   for (const [key, file] of Object.entries(found)) {

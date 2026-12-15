@@ -11,7 +11,7 @@
  * Linux builds in Docker on Ubuntu 22.04 (emulator/Dockerfile.linux), which works from a Mac as well
  * and keeps the binary off this computer's newer glibc. MAXINE_NATIVE_BUILD=1 builds here instead.
  * A Mac build is arm64 only, and builds natively. Windows cross-compiles in Docker, from a Mac or Linux
- * (emulator/Dockerfile.windows).
+ * (emulator/Dockerfile.windows). Each build runs scripts/build-ffmpeg.sh for its ffmpeg.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -21,6 +21,9 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const EMULATOR = join(ROOT, 'emulator')
+const BUILD_FFMPEG = join(ROOT, 'scripts', 'build-ffmpeg.sh')
+/** Where scripts/build-ffmpeg.sh puts its result for a system. */
+const ffmpegFolder = (system) => join(ROOT, 'build-ffmpeg', system)
 const DOCKER_IMAGE = 'maxine-emulator-build'
 const DOCKER_IMAGE_WINDOWS = 'maxine-emulator-build-windows'
 const REQUIRED_LINUX_LIB = 'libSDL2-2.0.so.0'
@@ -81,9 +84,9 @@ function vendorLinux(dest) {
   if (process.env.MAXINE_NATIVE_BUILD) {
     if (process.platform !== 'linux') throw new Error('MAXINE_NATIVE_BUILD only works on Linux.')
     run(join(EMULATOR, 'build.sh'), [])
-    run(join(EMULATOR, 'build-ffmpeg.sh'), [])
+    run(BUILD_FFMPEG, [])
     assemble(dest, 'emulator/mame')
-    addFfmpeg(dest, join(EMULATOR, 'ffmpeg'))
+    addFfmpeg(dest, ffmpegFolder(`linux-${process.arch === 'arm64' ? 'arm64' : 'x64'}`))
     run(join(EMULATOR, 'collect-libs.sh'), [join(dest, 'maxine'), join(dest, 'lib')])
     return
   }
@@ -93,9 +96,10 @@ function vendorLinux(dest) {
   const tree = 'emulator/mame-linux-x64'
   run('docker', ['build', '--platform', 'linux/amd64', '-t', DOCKER_IMAGE, '-f', join(EMULATOR, 'Dockerfile.linux'), EMULATOR])
   docker(tree, 'emulator/build.sh')
-  docker(tree, 'emulator/build-ffmpeg.sh', { env: ['-e', 'MAXINE_FFMPEG_DIR=/src/emulator/ffmpeg-linux-x64'] })
+  // Its own folder, so a native build on this computer's newer glibc can't stand in for it
+  docker(tree, 'scripts/build-ffmpeg.sh', { env: ['-e', 'FFMPEG_OUT=/src/build-ffmpeg/docker-linux-x64'] })
   assemble(dest, tree)
-  addFfmpeg(dest, join(EMULATOR, 'ffmpeg-linux-x64'))
+  addFfmpeg(dest, ffmpegFolder('docker-linux-x64'))
   docker(tree, `emulator/collect-libs.sh ${relDest}/maxine ${relDest}/lib`)
 }
 
@@ -107,9 +111,9 @@ function vendorWindows(dest) {
   const windows = { image: DOCKER_IMAGE_WINDOWS, platform: [] }
   const target = ['-e', 'MAXINE_TARGET=windows']
   docker(tree, 'emulator/build.sh', { ...windows, env: target })
-  docker(tree, 'emulator/build-ffmpeg.sh', { ...windows, env: [...target, '-e', 'MAXINE_FFMPEG_DIR=/src/emulator/ffmpeg-win32-x64'] })
+  docker(tree, 'scripts/build-ffmpeg.sh', { ...windows, env: target })
   assemble(dest, tree, { built: 'sdlmaxine.exe', binary: 'maxine.exe', scripts: WINDOWS_SCRIPTS })
-  addFfmpeg(dest, join(EMULATOR, 'ffmpeg-win32-x64'), 'ffmpeg.exe')
+  addFfmpeg(dest, ffmpegFolder('win32-x64'), 'ffmpeg.exe')
   docker(tree, `x86_64-w64-mingw32-strip ${relative(ROOT, dest)}/maxine.exe`, windows)
 }
 
@@ -152,10 +156,10 @@ function bundleDylibs(dest) {
 function vendorMac(dest) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('The Mac emulator has to be built on an Apple Silicon Mac.')
   run(join(EMULATOR, 'build.sh'), [])
-  run(join(EMULATOR, 'build-ffmpeg.sh'), [])
+  run(BUILD_FFMPEG, [])
   assemble(dest, 'emulator/mame')
   bundleDylibs(dest)
-  addFfmpeg(dest, join(EMULATOR, 'ffmpeg'))
+  addFfmpeg(dest, ffmpegFolder('darwin-arm64'))
   run('codesign', ['--force', '-s', '-', join(dest, 'ffmpeg')])
 }
 

@@ -76,7 +76,7 @@ function layout(): Layout {
   const root = join(app.getAppPath(), 'emulator')
   return {
     binary: join(root, 'mame', BINARY),
-    ffmpeg: join(root, 'ffmpeg', FFMPEG),
+    ffmpeg: join(app.getAppPath(), 'build-ffmpeg', `${process.platform}-${process.arch}`, FFMPEG),
     plugins: join(root, 'mame', 'plugins'),
     artwork: join(root, 'artwork'),
     roms: join(root, 'roms'),
@@ -467,7 +467,7 @@ export class Emulator {
     const disk = await stat(diskPath(cfg)).catch(() => null)
     return {
       missing: existsSync(paths.binary) ? null : app.isPackaged ? 'This build has no emulator.' : 'Run emulator/build.sh first.',
-      captureMissing: existsSync(paths.ffmpeg) ? null : app.isPackaged ? 'This build has no ffmpeg.' : 'Run emulator/build-ffmpeg.sh first.',
+      captureMissing: existsSync(paths.ffmpeg) ? null : app.isPackaged ? 'This build has no ffmpeg.' : 'Run npm run build:ffmpeg first.',
       running: this.running,
       inTab: this.running && this.inTab,
       network: await networkUp(),

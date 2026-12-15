@@ -181,7 +181,7 @@ Time in the files is the machine's time. If your computer can't keep up, the mac
 so no field is dropped or repeated.
 
 A capture refuses to start with under 1 GB free and stops itself under 500 MB, because a file can't be read until it's
-finished. Capture is only in the app. A checkout needs `emulator/build-ffmpeg.sh` run once, and a packaged app includes
+finished. Capture is only in the app. A checkout needs `npm run build:ffmpeg` (`scripts/build-ffmpeg.sh`) run once, and a packaged app includes
 ffmpeg.
 
 ### DeckLink output

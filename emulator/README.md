@@ -13,6 +13,7 @@ right, and a clickable panel of MAXINE! keys is below them.
 - Captures Fill and Key live as 59.94i ProRes files.
 - Plays Color Edit, Fill or Key out of a Blackmagic DeckLink as NTSC.
 - Sends Fill and Matte as two NDI sources, for OBS or a vision mixer.
+- Feeds Fill and Matte live to other programs on the same computer, such as the BVE-9100 emulator.
 - Takes GPI triggers from other programs, such as the BVE-9100 emulator.
 - Feeds a picture to the Video Input board.
 - Emulates a mouse and a WACOM SD510C tablet.
@@ -221,26 +222,31 @@ counts change.
 
 NDI® is a registered trademark of Vizrt NDI AB.
 
+### Live feed
+
+The app passes Video and Key to other programs on the same computer at `http://127.0.0.1:49101/video`, as one stream of
+uncompressed frames with fill and matte together. It needs nothing installed, unlike NDI, and is what the BVE-9100
+emulator can take. It's on by default, and does no work until something reads it. [docs/live-link.md](../docs/live-link.md)
+has the format.
+
+The driver takes `feed <port>` and `feed off` on stdin, and connects to that port on 127.0.0.1 to send frames. A frame is
+dropped when the other end is behind, so a feed never slows the machine as a capture can.
+
 ### GPI
 
 The GPI in section of the Emulator tab closes one of the machine's eight GPI inputs, as a contact closure on the
-rear panel would. The firmware turns GPI 1 to 8 into F1 to F8, so GPI 4 does what F4 does in the program that's
-running.
+rear panel would. The firmware turns GPI 1 to 8 into F1 to F8. In Message Compose those keys play back recorded
+keystrokes, so a GPI does nothing until its key is programmed: CNTL then the function key opens its editor.
 
-Other programs on the same computer trigger them with a UDP datagram to `127.0.0.1:49100`, one command a line:
-
-| Command | Effect |
-|---|---|
-| `gpi 4` | Closes GPI 4 for a quarter of a second, long enough for the firmware's debounce |
-| `gpi 4 on` | Holds GPI 4 closed |
-| `gpi 4 off` | Opens it again |
+Other programs on the same computer trigger them with a UDP datagram to `127.0.0.1:49100`:
 
 ```sh
 printf 'gpi 4' | nc -u -w0 127.0.0.1 49100
 ```
 
-The app listens while it's open, so the sender can start first. Without the app, the same commands work on the
-emulator's stdin. As on a real unit, the firmware ignores a closure that has opened again by the time its debounce checks, 10 ticks later.
+`gpi 4 on` and `gpi 4 off` hold it closed and open it. [docs/live-link.md](../docs/live-link.md) has the details, with how
+to program a key, how close together triggers can be, and how long the picture takes to change. The app listens while
+it's open, so the sender can start first. Without the app, the same commands work on the emulator's stdin.
 
 ### Video input
 

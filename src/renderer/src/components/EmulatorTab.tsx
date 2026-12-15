@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { GPI_UDP_PORT } from '@shared/types'
-import type { CaptureState, DecklinkSource, DecklinkState, EmulatorConfig, EmulatorStatus, NdiState } from '@shared/types'
+import { GPI_UDP_PORT, LIVE_FEED_PORT } from '@shared/types'
+import type { CaptureState, DecklinkSource, DecklinkState, EmulatorConfig, EmulatorStatus, FeedState, GpiEvent, NdiState } from '@shared/types'
 import { errorMessage } from '../format'
 import type { LogKind } from './LogPanel'
 import NvramPanel from './NvramPanel'
@@ -22,7 +22,9 @@ const CAPTURE_IDLE: CaptureState = { active: false, seconds: 0, bytes: 0, behind
 const DECKLINK_IDLE: DecklinkState = { driver: null, devices: [], active: null, source: 'color-edit', error: null }
 const SOURCE_NAMES: Record<DecklinkSource, string> = { 'color-edit': 'Color Edit', video: 'Video', key: 'Key' }
 const NDI_IDLE: NdiState = { active: false, receivers: null, error: null }
+const FEED_IDLE: FeedState = { listening: false, readers: 0, dropped: 0, error: null }
 const GPI_INPUTS = [1, 2, 3, 4, 5, 6, 7, 8]
+const GPI_STATES: Record<GpiEvent['state'], string> = { on: ' closed', off: ' opened', pulse: '' }
 const receiverCount = (count: number): string => `${count} receiver${count === 1 ? '' : 's'}`
 
 const megabytes = (bytes: number): string => `${(bytes / 1048576).toFixed(1)} MB`
@@ -37,6 +39,8 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
   const [captureBusy, setCaptureBusy] = useState(false)
   const [decklink, setDecklink] = useState(DECKLINK_IDLE)
   const [ndi, setNdi] = useState(NDI_IDLE)
+  const [feed, setFeed] = useState(FEED_IDLE)
+  const [lastGpi, setLastGpi] = useState<GpiEvent | null>(null)
   const [gpiInput, setGpiInput] = useState(4)
   const output = useRef<HTMLDivElement>(null)
   const followOutput = useRef(true)
@@ -90,6 +94,8 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
   useEffect(() => api.onEmulatorCapture(setCapture), [])
   useEffect(() => api.onEmulatorDecklink(setDecklink), [])
   useEffect(() => api.onEmulatorNdi(setNdi), [])
+  useEffect(() => api.onEmulatorFeed(setFeed), [])
+  useEffect(() => api.onEmulatorGpi(setLastGpi), [])
   useEffect(() => {
     api.emulatorDecklinkRefresh()
   }, [])
@@ -108,6 +114,15 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
     }
     setBusy(false)
   }
+
+  // Only as the app opens, with the settings it opened with
+  useEffect(() => {
+    const open = async (): Promise<void> => {
+      setFeed(await api.emulatorFeed(settings))
+      if (settings.autoStart && !(await api.emulatorStatus(settings)).running) await start()
+    }
+    open().catch((err) => log(errorMessage(err), 'error'))
+  }, [])
 
   const stop = async (): Promise<void> => {
     setBusy(true)
@@ -207,6 +222,16 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
     return null
   }
 
+  const setLiveFeed = async (on: boolean): Promise<void> => {
+    const next = { ...settings, feed: on }
+    onSettings(next)
+    try {
+      setFeed(await api.emulatorFeed(next))
+    } catch (err) {
+      log(`Could not change the live feed: ${errorMessage(err)}`, 'error')
+    }
+  }
+
   const triggerGpi = async (): Promise<void> => {
     try {
       await api.emulatorGpi(gpiInput)
@@ -270,6 +295,10 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
                 {busy ? 'Starting…' : 'Run emulator'}
               </button>
             )}
+            <label className={ui.check}>
+              <input type="checkbox" checked={settings.autoStart} onChange={(e) => onSettings({ ...settings, autoStart: e.target.checked })} />
+              Run when the app opens
+            </label>
             {status?.missing && <div className={`${styles.note} ${ui.hintWarn}`}>{status.missing}</div>}
           </div>
 
@@ -311,6 +340,13 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
                 Trigger
               </button>
             </div>
+            {lastGpi && (
+              <span className={`${ui.mono} ${styles.pathValue}`}>
+                Last received: GPI {lastGpi.input}
+                {GPI_STATES[lastGpi.state]} at {new Date(lastGpi.at).toLocaleTimeString()}
+                {lastGpi.delivered ? '' : ', while stopped'}
+              </span>
+            )}
           </div>
         </section>
 
@@ -472,6 +508,27 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
               </select>
             </label>
             {ndiNote()}
+          </div>
+
+          <div className={ui.sectionHeader}>
+            Live feed
+            <span className={ui.sectionMeta}>{feed.listening ? `HTTP ${LIVE_FEED_PORT}` : 'off'}</span>
+          </div>
+          <div className={styles.block}>
+            <label className={styles.path}>
+              <span className={styles.pathLabel}>For other apps on this computer</span>
+              <select value={settings.feed ? 'on' : 'off'} onChange={(e) => setLiveFeed(e.target.value === 'on')}>
+                <option value="off">Off</option>
+                <option value="on">Fill and Matte</option>
+              </select>
+            </label>
+            {feed.error && <div className={`${styles.note} ${ui.hintWarn}`}>{feed.error}</div>}
+            {feed.listening && (
+              <span className={`${ui.mono} ${styles.pathValue}`}>
+                {feed.readers} reader{feed.readers === 1 ? '' : 's'}
+                {feed.dropped > 0 && `, ${feed.dropped} frame${feed.dropped === 1 ? '' : 's'} dropped`}
+              </span>
+            )}
           </div>
         </section>
 

@@ -267,6 +267,7 @@ startup, so a name that differs from `productName` crashes the packaged app with
 npm run dev            # needs python3 with Pillow, numpy, fontTools
 npm run typecheck
 npm run test:headless  # build, then run scripts/headless/smoke.json with no window
+npm run test:link      # build, then check the live feed and GPIs against the emulator, also with no window
 npm run predist:mac | predist:win | predist:linux     # Python and the emulator
 npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
 ```
@@ -523,7 +524,17 @@ python3 tools/phile.py ls emulator/roms/maxine-v11.01.img /SYSTEM/PROGRAMS
 - **GPI in** (2026-11-04): the GPI inputs are the MFP's GPIP pins (see `docs/hardware-map.md`), and `gpi_w` drives them,
   active low. `gpi <1-8> [on|off]` on stdin; a bare number pulses for `GPI_PULSE_FIELDS`. The app forwards the same
   lines from UDP `127.0.0.1:49100` (`GPI_UDP_PORT`), which is the hook for the BVE-9100 emulator. The firmware sends
-  F1-F8's key codes, so the user's "GPI 4 hits F4" is the firmware's doing, not the driver's.
+  F1-F8's key codes, so the user's "GPI 4 hits F4" is the firmware's doing, not the driver's. Pulses share one queue
+  across all eight inputs (`gpi_tick`, 2026-12-15), because the firmware ignores every input during a 19.5 ms debounce.
+  A function key does nothing until keystrokes are recorded on it: CNTL, F1, C, the keys, CNTL, F1, Q.
+  RCD in that editor saves it as a message, because a restart forgets it.
+- **Live feed** (1.8.0, 2026-12-15): fill and matte for other programs on this computer, for the BVE-9100's desktop app.
+  The contract is `docs/live-link.md`, so change the two together and raise the version in the header if it breaks
+  readers. `feed <port>` on stdin makes a second `field_capture` in live mode, which drops frames instead of waiting and
+  puts a 48-byte header on each. `src/main/feed.ts` passes them on at `http://127.0.0.1:49101/video` (`LIVE_FEED_PORT`),
+  and only asks for frames while someone reads. It refuses websites, including an Origin of `null`. `npm run test:link`
+  checks it with GPIs, restarts and slow readers. On the Mac, 29.97 fps held for a minute with the emulator's window
+  hidden, because SDL already keeps it awake. The user does the 9100 side themselves.
 - `build-ffmpeg.sh` builds a 2 MB LGPL ffmpeg with only ProRes and what feeds it, from a pinned commit on GitHub. Never add
   `--enable-gpl`, and `vendor-emulator.mjs` refuses a build that has it.
 - To test a roll: save pages with RCD, `$f1`. It refuses an address that exists, and the default disk has 1000 and 1001.

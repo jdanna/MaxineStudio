@@ -1,3 +1,8 @@
+## 1.8.0
+- The desktop app feeds Fill and Matte live to other programs on the same computer, such as the BVE-9100 emulator. The browser version doesn't have this.
+- GPI triggers that come close together, on one input or several, no longer get lost
+- The desktop app can run the emulator when it opens
+
 ## 1.7.1
 - In MAXINE! Studio, typing a font code sets the master id to match, which you can still change afterwards
 - Removed the warning about font codes below 9000

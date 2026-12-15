@@ -42,6 +42,7 @@
 
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <csignal>
 #include <mutex>
 #include <optional>
@@ -143,12 +144,24 @@ static constexpr unsigned FIRST_ACTIVE_LINE = 21;
 // A pulsed GPI stays closed this long, past the firmware's 10-tick debounce
 static constexpr int GPI_PULSE_FIELDS = 15;
 
+// The firmware acts on an input closing, then ignores all eight for the 19.5 ms its debounce takes. So pulses
+// wait their turn in one queue: an input is open this long before it closes again, and no two inputs close
+// nearer together than this. A full queue means the sender is stuck, so the rest are dropped.
+static constexpr int GPI_GAP_FIELDS = 3;
+static constexpr size_t GPI_WAITING_MAX = 16;
+
 // The web build has no threads, sockets or stdin, so it has no capture and no command reader
 #if !defined(__EMSCRIPTEN__)
 
 // A port to send a capture to, or CAPTURE_STOP, until the machine picks it up
 static constexpr int CAPTURE_STOP = -1;
 static std::atomic<int> s_capture_command{0};
+
+// A port to send a live feed to, or FEED_STOP, until the machine picks it up, and the one it's sending to, so a
+// hard reset, which makes a new driver, carries on
+static constexpr int FEED_STOP = -1;
+static std::atomic<int> s_feed_command{0};
+static int s_feed_port = 0;
 
 // A PNG for the Video Input board, or an empty path for no picture, until the machine takes it
 static std::mutex s_video_input_lock;
@@ -186,7 +199,7 @@ static void gpi_command(std::string const &args)
 }
 
 // MAXINE! Studio's commands, a line at a time: "capture <port>", "capture stop", "videoin <PNG path>",
-// "videoin off", "decklink list", "decklink <display name>", "decklink off", "ndi on", "ndi off" and the
+// "videoin off", "feed <port>", "feed off", "decklink list", "decklink <display name>", "decklink off", "ndi on", "ndi off" and the
 // GPI commands above. The low-level read
 // matters: getchar() would hold a stream lock that exit() needs. Node can only terminate a process on
 // Windows, which loses the NVRAM, so the app closes stdin there to quit. Elsewhere it sends SIGTERM, and
@@ -210,6 +223,10 @@ static void read_commands()
 			s_capture_command = CAPTURE_STOP;
 		else if (line.rfind("capture ", 0) == 0)
 			s_capture_command = std::atoi(line.c_str() + 8);
+		else if (line == "feed off")
+			s_feed_command = FEED_STOP;
+		else if (line.rfind("feed ", 0) == 0)
+			s_feed_command = std::atoi(line.c_str() + 5);
 		else if (line.rfind("videoin ", 0) == 0)
 		{
 			std::lock_guard const lock(s_video_input_lock);
@@ -461,10 +478,14 @@ private:
 	void open_decklink(std::string const &name);
 	void list_decklinks();
 	void decklink_field();
+	void feed_field();
 	void open_ndi(bool on);
 	void ndi_field();
 #endif
 	void gpi_w(int input, bool closed);
+	void gpi_hold(int input, bool closed);
+	bool gpi_pulse(int input);
+	void gpi_tick();
 	void overlay_row(int y, uint32_t *dest, int min_x, int max_x) const;
 	void tablet_frame(int x, int y, int buttons);
 	void update_tablet();
@@ -596,6 +617,8 @@ private:
 #if !defined(__EMSCRIPTEN__)
 	std::unique_ptr<field_capture> m_capture;
 	uint32_t *m_capture_frame = nullptr; // set between a frame's two fields
+	std::unique_ptr<field_capture> m_feed;
+	uint32_t *m_feed_frame = nullptr; // set between a frame's two fields
 	std::unique_ptr<decklink_output> m_decklink;
 	uint8_t *m_decklink_frame = nullptr; // set between a frame's two fields
 	int m_decklink_source = SHOW_COLOR_EDIT; // what the frame being filled shows
@@ -607,7 +630,17 @@ private:
 	unsigned m_ndi_frames = 0;
 	int m_ndi_receivers[2] = { -1, -1 }; // the fill's and the matte's, as last told
 #endif
-	int m_gpi_release[8]{}; // fields until a pulsed GPI opens again
+	struct
+	{
+		bool held = false; // closed until told to open
+		int closed = 0;    // fields until a pulse opens it again
+		int gap = 0;       // fields until the next pulse may close it
+	} m_gpi[8];
+	std::deque<int> m_gpi_waiting; // inputs to pulse, in order
+	int m_gpi_spacing = 0;         // fields until any input may close
+	uint8_t m_gpi_closed = 0;      // a bit for each input
+	uint32_t m_gpi_closures = 0;
+	uint64_t m_fields = 0;
 	uint32_t m_panel_last[3]{};
 	bitmap_rgb32 m_video_input; // what the Video Input board sees
 	int m_repeat_key = -1; // index into PANEL_KEYS
@@ -832,6 +865,16 @@ void maxine_state::poll_host()
 	if (command > 0)
 		m_capture = std::make_unique<field_capture>(command);
 
+	int const feed = s_feed_command.exchange(0);
+	if (feed)
+	{
+		m_feed_frame = nullptr;
+		m_feed.reset();
+		s_feed_port = std::max(feed, 0);
+	}
+	if (feed > 0)
+		m_feed = std::make_unique<field_capture>(feed, true);
+
 	std::optional<std::string> video_input;
 	{
 		std::lock_guard const lock(s_video_input_lock);
@@ -865,9 +908,14 @@ void maxine_state::poll_host()
 	}
 	for (auto const &[input, change] : gpi)
 	{
-		gpi_w(input, change != GPI_OFF);
-		m_gpi_release[input] = change == GPI_PULSE ? GPI_PULSE_FIELDS : 0;
-		logerror("GPI %d %s\n", input + 1, change == GPI_PULSE ? "pulsed" : change == GPI_ON ? "closed" : "opened");
+		char const *what = change == GPI_ON ? "closed" : "opened";
+		if (change != GPI_PULSE)
+			gpi_hold(input, change == GPI_ON);
+		else if (gpi_pulse(input))
+			what = "pulsed";
+		else
+			what = m_gpi[input].held ? "is held closed, so the pulse does nothing" : "has too many pulses waiting, so this one is dropped";
+		logerror("GPI %d %s\n", input + 1, what);
 	}
 #else
 	if (s_page_video_input)
@@ -974,6 +1022,7 @@ TIMER_CALLBACK_MEMBER(maxine_state::capture_field)
 {
 	decklink_field();
 	ndi_field();
+	feed_field();
 
 	if (!m_capture)
 		return;
@@ -994,6 +1043,38 @@ TIMER_CALLBACK_MEMBER(maxine_state::capture_field)
 		m_capture->submit_frame();
 		m_capture_frame = nullptr;
 	}
+}
+
+// A live feed's frame is dropped if the app is behind, and the frame number says so
+void maxine_state::feed_field()
+{
+	if (!m_feed)
+		return;
+	if (m_feed->failed())
+	{
+		m_feed_frame = nullptr;
+		m_feed.reset();
+		s_feed_port = 0;
+		return;
+	}
+
+	if (m_lower_field)
+		m_feed_frame = m_feed->next_frame();
+	if (!m_feed_frame)
+		return;
+
+	m_fb->render_field(m_feed_frame, m_lower_field ? 1 : 0, field_capture::WIDTH, field_capture::HEIGHT);
+	if (m_lower_field)
+		return;
+
+	field_capture::header head;
+	head.gpi_closed = m_gpi_closed;
+	head.gpi_closures = m_gpi_closures;
+	head.frame = m_fields / 2;
+	head.machine_us = machine().time().as_ticks(1'000'000);
+	head.unix_us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+	m_feed->submit_frame(head);
+	m_feed_frame = nullptr;
 }
 
 // The app reads these lines from stdout
@@ -1132,6 +1213,13 @@ void maxine_state::ndi_field()
 // $e0-$e2, which programs take as F1-F8 in Single User GPI mode. See docs/hardware-map.md.
 void maxine_state::gpi_w(int input, bool closed)
 {
+	if (closed && !BIT(m_gpi_closed, input))
+	{
+		m_gpi_closures++;
+		m_gpi_spacing = GPI_GAP_FIELDS;
+	}
+	m_gpi_closed = (m_gpi_closed & ~(1 << input)) | (closed ? 1 << input : 0);
+
 	int const level = closed ? 0 : 1;
 	switch (input)
 	{
@@ -1144,6 +1232,53 @@ void maxine_state::gpi_w(int input, bool closed)
 	case 6: m_mfp->i6_w(level); break;
 	case 7: m_mfp->i7_w(level); break;
 	}
+}
+
+void maxine_state::gpi_hold(int input, bool closed)
+{
+	std::erase(m_gpi_waiting, input);
+	m_gpi[input] = {};
+	m_gpi[input].held = closed;
+	m_gpi[input].gap = closed ? 0 : GPI_GAP_FIELDS;
+	gpi_w(input, closed);
+}
+
+// False if the pulse can't do anything
+bool maxine_state::gpi_pulse(int input)
+{
+	if (m_gpi[input].held || m_gpi_waiting.size() == GPI_WAITING_MAX)
+		return false;
+	m_gpi_waiting.push_back(input);
+	return true;
+}
+
+void maxine_state::gpi_tick()
+{
+	for (int input = 0; input < 8; input++)
+	{
+		auto &gpi = m_gpi[input];
+		if (gpi.closed)
+		{
+			if (!--gpi.closed)
+			{
+				gpi_w(input, false);
+				gpi.gap = GPI_GAP_FIELDS;
+			}
+		}
+		else if (gpi.gap)
+			gpi.gap--;
+	}
+
+	if (m_gpi_spacing)
+		m_gpi_spacing--;
+	if (m_gpi_waiting.empty() || m_gpi_spacing)
+		return;
+	int const input = m_gpi_waiting.front();
+	if (m_gpi[input].closed || m_gpi[input].gap)
+		return;
+	m_gpi_waiting.pop_front();
+	m_gpi[input].closed = GPI_PULSE_FIELDS;
+	gpi_w(input, true);
 }
 
 // The field interrupt also tells the firmware the video standard: it counts these for a
@@ -1161,11 +1296,11 @@ TIMER_CALLBACK_MEMBER(maxine_state::field_tick)
 	// some lines after this interrupt, by when the firmware's handler has run.
 	m_lower_field = !m_lower_field;
 
-	for (int input = 0; input < 8; input++)
-		if (m_gpi_release[input] && !--m_gpi_release[input])
-			gpi_w(input, false);
+	m_fields++;
+
+	gpi_tick();
 #if !defined(__EMSCRIPTEN__)
-	if (m_capture || m_decklink || m_ndi)
+	if (m_capture || m_feed || m_decklink || m_ndi)
 		m_capture_timer->adjust(attotime::from_ticks(FIRST_ACTIVE_LINE * RASTER_LINE_CLOCKS, 13'500'000));
 #endif
 
@@ -2151,6 +2286,11 @@ void maxine_state::machine_start()
 			if (!s_decklink_name)
 				s_decklink_name = s_decklink_playing;
 		}
+		if (s_feed_port)
+		{
+			int none = 0;
+			s_feed_command.compare_exchange_strong(none, s_feed_port);
+		}
 		if (s_ndi_sending)
 		{
 			std::lock_guard const lock(s_ndi_lock);
@@ -2198,10 +2338,11 @@ void maxine_state::machine_reset()
 #endif
 
 	// Every GPI input starts open. MAME's MFP starts its pins low, which this firmware would take as closed.
+	m_gpi_waiting.clear();
 	for (int input = 0; input < 8; input++)
 	{
+		m_gpi[input] = {};
 		gpi_w(input, false);
-		m_gpi_release[input] = 0;
 	}
 
 	boot_stub();

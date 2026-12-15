@@ -7,9 +7,10 @@ import { tmpdir } from 'os'
 import { basename, isAbsolute, join } from 'path'
 import { promisify } from 'util'
 import { GPI_UDP_PORT } from '@shared/types'
-import type { DecklinkSource, DecklinkState, EmulatorConfig, EmulatorStatus, NdiState, NvramFile } from '@shared/types'
+import type { DecklinkSource, DecklinkState, EmulatorConfig, EmulatorStatus, FeedState, GpiEvent, NdiState, NvramFile } from '@shared/types'
 import { NVRAM_SIZE } from '@shared/nvram'
 import { Capture } from './capture'
+import { Feed } from './feed'
 
 const run = promisify(execFile)
 
@@ -182,6 +183,14 @@ export class Emulator {
   private ndi = ndiIdle()
   private listing: string[] = []
 
+  private feed = new Feed(
+    app.getVersion(),
+    () => this.running,
+    (line) => this.command(line),
+    (line) => this.addLine(line),
+    (state) => this.send('emulator:feed', state)
+  )
+
   constructor(private win: BrowserWindow) {}
 
   get running(): boolean {
@@ -309,6 +318,11 @@ export class Emulator {
     this.command(cfg.ndi ? 'ndi on' : 'ndi off')
   }
 
+  async setFeed(cfg: EmulatorConfig): Promise<FeedState> {
+    await this.feed.setEnabled(cfg.feed)
+    return this.feed.current
+  }
+
   /** Input 1-8. Held closed with on, opened with off, or closed just long enough to trigger it. */
   gpi(input: number, state?: 'on' | 'off'): void {
     if (!Number.isInteger(input) || input < 1 || input > 8) throw new Error('GPI inputs are 1 to 8.')
@@ -324,11 +338,12 @@ export class Emulator {
         if (line.trim()) this.addLine(`GPI: ignored "${line.trim().slice(0, 40)}" from ${from}. Send gpi 1 to gpi 8, with on or off to hold it.`)
         continue
       }
-      if (!this.child) {
-        this.addLine(`GPI ${match[1]} from ${from}, but the emulator isn't running.`)
-        continue
-      }
-      this.gpi(Number(match[1]), match[2]?.toLowerCase() as 'on' | 'off' | undefined)
+      const input = Number(match[1])
+      const state = match[2]?.toLowerCase() as 'on' | 'off' | undefined
+      const event: GpiEvent = { input, state: state ?? 'pulse', at: Date.now(), delivered: this.running }
+      this.send('emulator:gpi', event)
+      if (this.running) this.gpi(input, state)
+      else this.addLine(`GPI ${input} from ${from}, but the emulator isn't running.`)
     }
   }
 
@@ -496,6 +511,7 @@ export class Emulator {
     void this.refreshDecklinks()
     if (cfg.decklink) this.setDecklinkDevice(cfg)
     if (cfg.ndi) this.setNdi(cfg)
+    this.feed.request()
     if (cfg.videoInput) await this.setVideoInput(cfg).catch((err: Error) => this.addLine(`No video input: ${err.message}`))
   }
 
@@ -606,6 +622,7 @@ export function registerEmulator(win: BrowserWindow): Emulator {
   ipcMain.handle('emulator:decklink', (_, cfg: EmulatorConfig) => emulator.setDecklinkDevice(cfg))
   ipcMain.handle('emulator:decklink-refresh', () => emulator.refreshDecklinks())
   ipcMain.handle('emulator:ndi', (_, cfg: EmulatorConfig) => emulator.setNdi(cfg))
+  ipcMain.handle('emulator:feed', (_, cfg: EmulatorConfig) => emulator.setFeed(cfg))
   ipcMain.handle('emulator:gpi', (_, input: number) => emulator.gpi(input))
   listenForGpi(emulator)
   ipcMain.handle('emulator:network', (_, up: boolean) => emulator.setNetwork(up))

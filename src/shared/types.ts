@@ -110,10 +110,35 @@ export interface EmulatorConfig {
   decklink: string
   /** Whether to send Video and Key as the NDI sources MAXINE! Fill and MAXINE! Matte. */
   ndi: boolean
+  /** Whether other programs on this computer can read Video and Key from LIVE_FEED_PORT. */
+  feed: boolean
+  /** Run the emulator when the app opens. */
+  autoStart: boolean
 }
 
 /** Other programs on this computer close the MAXINE's GPI inputs by sending `gpi <1-8>` here over UDP. */
 export const GPI_UDP_PORT = 49100
+
+/** Other programs on this computer read Video and Key here over HTTP. See docs/live-link.md. */
+export const LIVE_FEED_PORT = 49101
+
+export interface FeedState {
+  listening: boolean
+  readers: number
+  /** Frames a reader missed because it, or this app, was behind. */
+  dropped: number
+  error: string | null
+}
+
+/** The last GPI command that came from another program. */
+export interface GpiEvent {
+  input: number
+  state: 'on' | 'off' | 'pulse'
+  /** Date.now() when it came. */
+  at: number
+  /** False if the emulator wasn't running. */
+  delivered: boolean
+}
 
 /** Only known while the emulator runs, because the emulator is what loads NDI. */
 export interface NdiState {
@@ -268,6 +293,8 @@ export interface MaxineApi {
   emulatorDecklinkRefresh(): Promise<void>
   /** Starts or stops the running emulator's NDI sources, from cfg.ndi. */
   emulatorNdi(cfg: EmulatorConfig): Promise<void>
+  /** Opens or closes the live feed, from cfg.feed. Resolves to its state, as does asking again. */
+  emulatorFeed(cfg: EmulatorConfig): Promise<FeedState>
   /** Closes GPI input 1-8 for long enough to trigger it. */
   emulatorGpi(input: number): Promise<void>
   /** Asks for confirmation in a native dialog. Resolves to false if declined. */
@@ -279,4 +306,6 @@ export interface MaxineApi {
   onEmulatorCapture(listener: (state: CaptureState) => void): () => void
   onEmulatorDecklink(listener: (state: DecklinkState) => void): () => void
   onEmulatorNdi(listener: (state: NdiState) => void): () => void
+  onEmulatorFeed(listener: (state: FeedState) => void): () => void
+  onEmulatorGpi(listener: (event: GpiEvent) => void): () => void
 }

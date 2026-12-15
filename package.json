@@ -1,6 +1,6 @@
 {
   "name": "maxine-studio",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Convert TTF/OTF fonts to Chyron MAXINE machine fonts and upload them to the unit",
   "main": "./out/main/index.js",
   "author": "Joey D'Anna",
@@ -13,6 +13,7 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test:headless": "electron-vite build && node scripts/headless/driver.mjs",
+    "test:link": "electron-vite build && node scripts/headless/link.mjs",
     "download-python": "node scripts/download-python.mjs",
     "predist:mac": "node scripts/download-python.mjs darwin arm64 && node scripts/vendor-python-packages.mjs darwin arm64 && node scripts/vendor-emulator.mjs darwin arm64",
     "dist:mac": "electron-vite build && electron-builder --mac",

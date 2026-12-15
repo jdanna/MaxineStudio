@@ -103,7 +103,7 @@ try {
   await send('Runtime.enable')
   await send('Emulation.setFocusEmulationEnabled', { enabled: true })
 
-  await start('Start emulator')
+  await start('Launch in browser')
   check(requests.includes('/emulator/disk.chd.gz'), 'the first visit downloads the disk')
   await sleep(BOOT_MS)
   const booted = await speed()
@@ -132,10 +132,10 @@ try {
   requests.length = 0
   await evaluate(`${button('Stop')}.click()`)
   await sleep(4000)
-  check((await evaluate(`!!${button('Continue')}`)) === true, 'Stop returns to the startup page, offering Continue')
+  check((await evaluate(`!!${button('Start over from the original disk')}`)) === true, 'Stop returns to the startup page, which knows there is a saved disk')
 
   requests.length = 0
-  await start('Continue')
+  await start('Launch in browser')
   check(requests.includes('/emulator/maxine.js') && !requests.includes('/emulator/disk.chd.gz'), 'a second visit runs from the saved disk')
   await sleep(BOOT_MS)
   const again = await speed()

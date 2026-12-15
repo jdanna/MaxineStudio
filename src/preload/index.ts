@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { CaptureState, DecklinkState, MaxineApi, NdiState, UploadProgress } from '@shared/types'
+import type { CaptureState, DecklinkState, FeedState, GpiEvent, MaxineApi, NdiState, UploadProgress } from '@shared/types'
 
 const api: MaxineApi = {
   platform: process.platform,
@@ -43,6 +43,7 @@ const api: MaxineApi = {
   emulatorDecklink: (cfg) => ipcRenderer.invoke('emulator:decklink', cfg),
   emulatorDecklinkRefresh: () => ipcRenderer.invoke('emulator:decklink-refresh'),
   emulatorNdi: (cfg) => ipcRenderer.invoke('emulator:ndi', cfg),
+  emulatorFeed: (cfg) => ipcRenderer.invoke('emulator:feed', cfg),
   emulatorGpi: (input) => ipcRenderer.invoke('emulator:gpi', input),
   resetEmulatorDisk: (cfg) => ipcRenderer.invoke('emulator:reset', cfg),
   readNvram: (cfg) => ipcRenderer.invoke('emulator:nvram-read', cfg),
@@ -71,6 +72,16 @@ const api: MaxineApi = {
     const handler = (_: unknown, state: NdiState): void => listener(state)
     ipcRenderer.on('emulator:ndi', handler)
     return () => ipcRenderer.off('emulator:ndi', handler)
+  },
+  onEmulatorFeed: (listener) => {
+    const handler = (_: unknown, state: FeedState): void => listener(state)
+    ipcRenderer.on('emulator:feed', handler)
+    return () => ipcRenderer.off('emulator:feed', handler)
+  },
+  onEmulatorGpi: (listener) => {
+    const handler = (_: unknown, event: GpiEvent): void => listener(event)
+    ipcRenderer.on('emulator:gpi', handler)
+    return () => ipcRenderer.off('emulator:gpi', handler)
   }
 }
 

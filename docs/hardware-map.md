@@ -271,6 +271,16 @@ and drops the event if the pin has gone high again. Otherwise it posts a key to 
 does: GPI 1-5 send `$d0`-`$d4` and GPI 6-8 send `$e0`-`$e2`, the key codes of F1-F8. The Loader's Change GPI Mode
 menu offers Single User (function keys 1-8) and Dual User (7-10). Holding an input closed doesn't repeat.
 
+**One GPI at a time.** The 10 ticks are 19.5 ms, the same each time. The interrupt routine handles one input and clears
+the other pending ones, and the task throws away any event that came during its wait. So two inputs that close within
+19.5 ms lose the second, whichever they are. Seen in the emulator on 2026-12-15, and from this code a real unit should do
+the same. The driver spaces pulses 3 fields apart to avoid it.
+
+In Message Compose a function key plays back keystrokes recorded with CNTL then that key, up to 38 steps a page. One
+with nothing recorded does nothing. At an armed roll's "press any key" it clears the prompt but the roll doesn't start,
+and a recorded SPACEBAR starts it. The keys don't outlive a restart, but RCD in the editor, a number and NEW LINE saves
+one as a message, and reading that message loads it again.
+
 MAME's MFP starts its pins low, which the firmware would read as eight closed inputs, so `machine_reset` takes them
 high. Confirmed in the emulator on 2026-11-04: `gpi 4` on stdin reached the `bnce` task as `$d3`, and a closure on
 GPI 1 and 2 as `$d0` and `$d1`.

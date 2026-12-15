@@ -120,12 +120,12 @@
   position: absolute;
   top: 8px;
   left: 50%;
-  width: min(700px, 88%);
+  width: min(860px, 100%);
   transform: translateX(-50%);
   filter: blur(1.5px);
-  opacity: 0.3;
+  opacity: 0.24;
   mix-blend-mode: screen;
-  mask-image: radial-gradient(ellipse 50% 40% at 50% 37%, #000 0%, rgba(0, 0, 0, 0.8) 45%, rgba(0, 0, 0, 0.3) 75%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 33% at 50% 31%, #000 0%, rgba(0, 0, 0, 0.8) 45%, rgba(0, 0, 0, 0.3) 75%, transparent 100%);
   pointer-events: none;
 }
 

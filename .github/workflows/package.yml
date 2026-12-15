@@ -1,0 +1,181 @@
+# Makes MAXINE Studio's packages for macOS, Windows and Linux, starts each one and takes a picture of it. The packages and
+# pictures are the run's artifacts. A pushed v* tag also makes a draft GitHub Release with the packages.
+# Every build step is an npm script, so a local build runs the same code: build:emulator, build:ffmpeg, vendor, package
+# and test:package.
+# Twin: .github/workflows/package.yml in https://github.com/jdanna/BVE9100.
+# The emulator (MAME) and ffmpeg take most of the time, so both are cached. A branch can use main's cache but not another
+# branch's. Windows's emulator cross-compiles with mingw in Docker on Linux, as it does locally, and the windows job
+# packages and tests it on real Windows.
+name: Package the app
+on:
+  workflow_dispatch:
+  push:
+    branches: ['package/**']
+    tags: ['v*']
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mac, os: macos-15, mame: emulator/mame, ffmpeg: build-ffmpeg/darwin-arm64 }
+          - { name: linux, os: ubuntu-22.04, mame: emulator/mame, ffmpeg: build-ffmpeg/linux-x64 }
+          # Only the emulator, in Docker. The windows job packages it.
+          - { name: windows-emulator, os: ubuntu-22.04, mame: emulator/mame-win32-x64, ffmpeg: build-ffmpeg/win32-x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      # ubuntu-22.04 has glibc 2.35, the oldest the package supports, so Linux needs no Docker here
+      MAXINE_NATIVE_BUILD: ${{ matrix.name == 'linux' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - if: matrix.name == 'mac'
+        run: brew install sdl2 nasm
+      - if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential git python3 nasm \
+            libfontconfig-dev libgl-dev libpcap-dev libsdl2-dev libsdl2-ttf-dev libx11-dev libxext-dev libxi-dev libxinerama-dev \
+            xvfb fonts-dejavu-core libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6
+      # The key is what build.sh builds from: the MAME commit, the patches and its BUILD_KEY. A tree from an older BUILD_KEY
+      # still saves most of the build, but one with other patches can't take the new ones.
+      - name: Emulator cache key
+        id: key
+        run: |
+          commit=$(sed -n 's/^COMMIT=//p' emulator/fetch-mame.sh)
+          build=$(cd emulator/src/mame && ls chyron/*.cpp | paste -sd , -)
+          prefix="mame-${{ matrix.name }}-$commit-${{ hashFiles('emulator/patches/**') }}-"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$(echo "$build pcap nosound" | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: mame
+        with:
+          path: ${{ matrix.mame }}
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
+      - uses: actions/cache/restore@v4
+        id: ffmpeg
+        with:
+          path: ${{ matrix.ffmpeg }}
+          key: ffmpeg-${{ matrix.name }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - run: npm ci
+      - if: matrix.name != 'windows-emulator'
+        run: npm run build:emulator
+      - if: matrix.name != 'windows-emulator'
+        run: npm run build:ffmpeg
+      # Builds both in Docker, as a Mac or Linux does for Windows
+      - if: matrix.name == 'windows-emulator'
+        run: npm run vendor -- win32 x64
+      - name: Size of what is cached
+        run: du -sh ${{ matrix.mame }} ${{ matrix.ffmpeg }}
+      - uses: actions/cache/save@v4 # now, as a later step can fail
+        if: steps.mame.outputs.cache-hit != 'true'
+        with:
+          path: ${{ matrix.mame }}
+          key: ${{ steps.key.outputs.key }}
+      - uses: actions/cache/save@v4
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        with:
+          path: ${{ matrix.ffmpeg }}
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
+      - if: matrix.name == 'windows-emulator'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-emulator
+          path: resources/emulator/win32-x64
+      - if: matrix.name != 'windows-emulator'
+        run: npm run vendor
+      - if: matrix.name != 'windows-emulator'
+        run: npm run package
+      - name: Start it (Mac)
+        if: matrix.name == 'mac'
+        timeout-minutes: 10
+        run: |
+          codesign --verify --deep --strict "dist/mac-arm64/MAXINE Studio.app"
+          codesign -dv "dist/mac-arm64/MAXINE Studio.app" 2>&1 | grep -E 'Signature|Identifier'
+          npm run test:package
+      - name: Start the AppImage, then install the deb and start that (Linux)
+        if: matrix.name == 'linux'
+        timeout-minutes: 15
+        run: |
+          xvfb-run -a npm run test:package
+          sudo apt-get install -y ./dist/*.deb
+          ls -l "/opt/MAXINE Studio/chrome-sandbox"
+          xvfb-run -a npm run test:package -- "/opt/MAXINE Studio/maxine-studio" dist/linux-deb.png
+      - if: always() && matrix.name != 'windows-emulator'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.dmg
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.png
+          compression-level: 0
+
+  # The first time any of the app runs on real Windows: the installer, Python, the emulator and its ffmpeg
+  # It waits for the whole matrix, because needs can't name one leg, but runs even when the Mac or Linux leg failed.
+  windows:
+    needs: package
+    if: ${{ !cancelled() }}
+    runs-on: windows-2022
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-emulator
+          path: resources/emulator/win32-x64
+      - run: npm ci
+      # Python, and a check that the emulator from Linux runs here
+      - run: npm run vendor
+      - run: npm run package
+      - name: Install it, start it and remove it
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $p = Start-Process $setup /S -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "install: $($p.ExitCode)" }
+          $app = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter MaxineStudio.exe | Select-Object -First 1).FullName
+          if (!$app) { throw 'not installed' }
+          Write-Output "installed: $app"
+          npm run test:package -- "$app" dist/windows.png
+          if ($LASTEXITCODE -ne 0) { throw 'it does not work' }
+          $uninstaller = (Get-ChildItem (Split-Path $app) -Filter 'Uninstall*.exe' | Select-Object -First 1).FullName
+          Start-Process $uninstaller /S -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep 1 }
+          if (Test-Path $app) { throw 'not removed' }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*-setup.exe
+            dist/*.png
+          compression-level: 0
+
+  release:
+    needs: [package, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{mac,linux,windows}'
+          path: packages
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --generate-notes \
+            packages/*.dmg packages/*-setup.exe packages/*.AppImage packages/*.deb

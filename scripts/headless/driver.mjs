@@ -93,8 +93,12 @@ export async function launch({ show = false, keepProfile = false, binary = null,
   const crashed = () => (exited ? `Electron exited during launch:\n${stderr}` : null)
   const port = await poll(
     () => {
-      const file = join(profile, 'DevToolsActivePort')
-      return existsSync(file) ? readFileSync(file, 'utf8').split('\n')[0].trim() : null
+      // On Windows, Chromium keeps the file locked while it writes it (EBUSY), so a failed read is tried again
+      try {
+        return readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim() || null
+      } catch {
+        return null
+      }
     },
     'the DevTools port',
     crashed,

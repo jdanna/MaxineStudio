@@ -397,9 +397,10 @@ It calls only the npm scripts above, so a local build runs the same code. See "P
   message pump. On a Windows host, `vendor-emulator.mjs win32 x64` doesn't build: it checks a folder copied in from a
   cross-compile, and runs `maxine.exe -version`. Wine runs the exe for tests, with `xvfb-run`, but has no TAP driver. On
   Linux with Wine 11 Staging, electron-builder's NSIS step hangs on its uninstaller stub, while `--win --dir` works.
-  On 2026-12-15 CI ran it on real Windows (windows-2022) for the first time, with no Windows-only fixes needed: the NSIS
-  installer with `/S`, `maxine.exe -version`, a font conversion through the bundled Python, the emulator booting to the
-  Loader in the MAXINE! tab, a quit that saves NVRAM, and the uninstaller. It installs per user, in
+  On 2026-12-15 CI ran it on real Windows (windows-2022) for the first time: the NSIS installer with `/S`,
+  `maxine.exe -version`, a font conversion through the bundled Python, the emulator booting to the Loader in the MAXINE!
+  tab, a quit that saves NVRAM, and the uninstaller. The app needed no change. The test did: Chromium locks
+  `DevToolsActivePort` while it writes it, so `driver.mjs` tries a failed read again. It installs per user, in
   `%LOCALAPPDATA%\Programs\maxine-studio`. The keys, UAC, TAP and the firewall rule haven't run on real Windows yet.
 - Targets: DMG arm64, NSIS x64, AppImage x64 and deb x64, the same as the BVE-9100's. The Mac app is ad-hoc signed
   (`mac.identity: "-"`, no hardened runtime), because Apple Silicon won't run unsigned code; `vendor-emulator.mjs` signs

@@ -269,9 +269,18 @@ npm run typecheck
 npm run test:headless  # build, then run scripts/headless/smoke.json with no window
 npm run test:link      # build, then check the live feed and GPIs against the emulator, also with no window
 npm run test:tab       # build, then use the machine through the MAXINE! tab, also with no window; add -- <folder> for screenshots
-npm run predist:mac | predist:win | predist:linux     # Python and the emulator
-npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
+npm run build:emulator   # emulator/build.sh, for this system
+npm run build:ffmpeg     # scripts/build-ffmpeg.sh, into build-ffmpeg/<platform>-<arch>/
+npm run vendor           # Python, its packages, the emulator and ffmpeg into resources/; add -- <platform> <arch> for another
+npm run package          # electron-vite, then electron-builder for this system, into dist/
+npm run test:package     # start the package in dist/ (or -- <program> <picture.png>) and take dist/<os>.png
+npm run predist:mac | predist:win | predist:linux     # the old names for vendor, per platform
+npm run dist:mac | dist:win | dist:linux | release     # installers; release builds all three on a Mac
 ```
+
+The packages: a DMG for arm64, an NSIS installer for x64, and an AppImage and a deb for x64. `.github/workflows/package.yml`
+builds and tests all of them on GitHub Actions, on `workflow_dispatch`, a pushed `v*` tag or a push to a `package/**` branch.
+It calls only the npm scripts above, so a local build runs the same code. See "Packaging" below.
 
 - `src/main/` — `index.ts` (window), `ipc.ts` (all handlers; the temp folder and
   native dialogs live here), `bridge.ts` (spawns `tools/studio_bridge.py`, a
@@ -287,8 +296,8 @@ npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
 - Packaged builds run a python-build-standalone interpreter from
   `resources/python/<platform>-<arch>/` (gitignored), with the pins in
   `resources/requirements-prod.txt` vendored in by
-  `scripts/vendor-python-packages.mjs`. One Mac can build all three platforms. The Mac
-  build is Apple Silicon only; Intel Mac support was removed on 2026-11-02.
+  `scripts/vendor-python-packages.mjs`. One Mac can still build all three platforms, but CI builds the release packages.
+  The Mac build is Apple Silicon only; Intel Mac support was removed on 2026-11-02.
   That script also compiles the `.pyc` files, which saves about 0.3 s, and the interpreter runs with
   `-I -B`, so nothing lands in the install folder. The first load after an install takes about 3 s, nearly
   all of it the system checking numpy's and Pillow's native libraries, so `preload()` in `studio_bridge.py`
@@ -341,8 +350,9 @@ npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
   change one at a time if lowering them. Reads have never hung it: 8 `LIST`/`NLST` in
   one quick run were fine.
 - The Emulator tab (`src/main/emulator.ts`, `EmulatorTab.tsx`, `NvramPanel.tsx`) runs on all three platforms. Confirmed on
-  2026-11-02 in a Linux AppImage, except the real password prompt. Nothing Mac-specific has been run yet: the tab, the
-  `osascript` prompt, or `bundleDylibs` in the vendor script. The tab's two
+  2026-11-02 in a Linux AppImage, except the real password prompt. On 2026-12-15 CI ran the packaged app on macos-15
+  and windows-2022 (`npm run test:package`): the emulator, with `bundleDylibs`'s libraries on the Mac, booted to the Loader in
+  the MAXINE! tab and saved NVRAM on quit. The `osascript` prompt hasn't run yet. The tab's two
   paths are a read-only `.chd`, empty for the built-in default, and a folder holding `disk.chd`, `nvram/`, `cfg/` and
   `snap/`, empty for `<userData>/emulator`. Only `disk.chd` is ever deleted, by Reset. Tests set
   `MAXINE_EMULATOR_ARGS`, which is appended to MAME's arguments, plus `SDL_VIDEODRIVER=dummy`.
@@ -374,18 +384,48 @@ npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
   port's serial record and Debug mode. The tab's columns are Emulator and Network, Disk, Video input and Capture, then
   NVRAM, with the log across the bottom. The rest stay at their defaults. Leave out anything the firmware overwrites at
   boot: `$76c`, `$774` and `$77c`–`$78f` come from `NET_CONF` on the disk.
-- Packaging: `scripts/vendor-emulator.mjs` fills gitignored `resources/emulator/<platform>-<arch>/`, which
-  electron-builder copies to `resources/emulator`. Linux builds in Docker on Ubuntu 22.04 in `emulator/mame-linux-x64`,
-  so the binary needs glibc 2.35 or newer, and `collect-libs.sh` bundles SDL and the like, but not glibc, the GL stack
-  or what Electron needs anyway. `MAXINE_NATIVE_BUILD=1` builds on the host instead. `release` on a Mac needs Docker.
+- Packaging: `npm run vendor` runs `download-python.mjs`, `vendor-python-packages.mjs` and `vendor-emulator.mjs` for one
+  platform. `vendor-emulator.mjs` fills gitignored `resources/emulator/<platform>-<arch>/`, which electron-builder copies to
+  `resources/emulator`, and builds the emulator and ffmpeg first if they aren't built. On Linux it builds in Docker on
+  Ubuntu 22.04 in `emulator/mame-linux-x64`, so the binary needs glibc 2.35 or newer, and `collect-libs.sh` bundles SDL
+  and the like, but not glibc, the GL stack or what Electron needs anyway. `MAXINE_NATIVE_BUILD=1` builds on the host
+  instead, in `emulator/mame`, which is what CI does on ubuntu-22.04. `release` on a Mac needs Docker.
   Windows cross-compiles with mingw in `emulator/Dockerfile.windows`, into `emulator/mame-win32-x64`, when `build.sh` sees
   `MAXINE_TARGET=windows`. It uses the SDL OSD, statically linked, so `sdlmaxine.exe` needs no DLLs and goes in as
   `maxine.exe`. Upstream CI doesn't build that combination, so the fixes are in `emulator/patches/windows/`, which only
   that build applies. `OSD=windows` isn't an option without patching MAME, because it resets the cursor count on every
-  message pump. Wine runs the exe for tests, with `xvfb-run`, but has no TAP driver. On Linux with Wine 11 Staging,
-  electron-builder's NSIS step hangs on its uninstaller stub, while `--win --dir` works. Installers come from the Mac.
-  Tested on 2026-11-02 under Wine only: boot, log, a stop through stdin that saves NVRAM, and a real window. Nothing
-  has run on real Windows yet: the app, the keys, UAC, TAP, the firewall rule or the installer.
+  message pump. On a Windows host, `vendor-emulator.mjs win32 x64` doesn't build: it checks a folder copied in from a
+  cross-compile, and runs `maxine.exe -version`. Wine runs the exe for tests, with `xvfb-run`, but has no TAP driver. On
+  Linux with Wine 11 Staging, electron-builder's NSIS step hangs on its uninstaller stub, while `--win --dir` works.
+  On 2026-12-15 CI ran it on real Windows (windows-2022) for the first time, with no Windows-only fixes needed: the NSIS
+  installer with `/S`, `maxine.exe -version`, a font conversion through the bundled Python, the emulator booting to the
+  Loader in the MAXINE! tab, a quit that saves NVRAM, and the uninstaller. It installs per user, in
+  `%LOCALAPPDATA%\Programs\maxine-studio`. The keys, UAC, TAP and the firewall rule haven't run on real Windows yet.
+- Targets: DMG arm64, NSIS x64, AppImage x64 and deb x64, the same as the BVE-9100's. The Mac app is ad-hoc signed
+  (`mac.identity: "-"`, no hardened runtime), because Apple Silicon won't run unsigned code; `vendor-emulator.mjs` signs
+  the emulator's own dylibs the same way. `build/afterPackHook.js` renames the Linux binary to `maxine-studio-bin` and puts
+  a shell script in its place, which adds `--no-sandbox` only inside an AppImage (`$APPIMAGE` set), because an AppImage
+  can't have a setuid `chrome-sandbox`. The deb keeps the sandbox: its install script sets `chrome-sandbox` setuid where
+  user namespaces fail, and `build/apparmor-profile.tpl` gives `maxine-studio-bin` the `userns` permission Ubuntu 24.04
+  asks for. The AppImage uses the static runtime (`toolsets.appimage`), so it needs no libfuse2.
+- **CI** (`.github/workflows/package.yml`, the twin of the BVE-9100's): on `workflow_dispatch`, a push to `package/**` or
+  a `v*` tag. macos-15 and ubuntu-22.04 run `build:emulator`, `build:ffmpeg`, `vendor`, `package` and `test:package`.
+  The Linux job also installs the deb and runs the test on it. A third ubuntu-22.04 leg runs `vendor -- win32 x64` and
+  uploads `resources/emulator/win32-x64`, and windows-2022 copies it in, runs `vendor` and `package`, installs with the
+  NSIS installer (`/S`), runs `test:package` on the installed exe and uninstalls. A `v*` tag also drafts a GitHub Release.
+  `actions/cache` keeps each MAME tree, keyed on the MAME commit, `emulator/patches/` and `BUILD_KEY`, and ffmpeg, keyed on
+  `scripts/build-ffmpeg.sh`. A branch can use main's caches, but not another branch's. Each MAME tree is about 0.55 GB in
+  the cache (1.6 GB for all three, of the repo's 10 GB). Measured on 2026-12-15: a cold run took 34 min (MAME alone 13 min
+  on macos-15, 24 min on ubuntu-22.04 and 28 min for the Windows cross-compile, which also builds its Docker image), and
+  a warm one 10 min. A warm run still compiles the driver's own files, because a checkout makes them newer than the
+  cached objects. The `deb-on-ubuntu-24` job installs the deb on ubuntu-24.04 with `apparmor_restrict_unprivileged_userns=1`,
+  to check the AppArmor profile.
+- `scripts/headless/app-smoke.mjs` (`npm run test:package`, the twin of the BVE-9100's) starts a package with a profile
+  named with a space and a ü, converts a system font through the bundled Python into an unused `.999x` code and deletes
+  it, checks that the emulator, ffmpeg and the disk image are there, boots the emulator to the Loader in the MAXINE! tab,
+  takes a picture and quits with `window.close()`. It fails if the app doesn't exit or the emulator saved no NVRAM. With
+  no arguments it starts this system's package in `dist/` and writes `dist/<mac|windows|linux>.png`. Linux needs
+  `xvfb-run -a` with no display.
 - **Web target:** `npm run build:web` runs `build.sh` with `MAXINE_TARGET=web` in `emulator/mame-web`, then Vite on `src/web/`, into
   `dist-web/`, because electron-builder packages everything in `out/`. MAME's Emscripten build needs OSD `sdl3`, and only has
   `-video accel` and bgfx: `soft` isn't registered there and silently gives no window. `patches/web/page-support.patch` paces the
@@ -423,7 +463,7 @@ npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
   `.9100` uploaded in 0.9 s, read back identical and deleted cleanly. The single-session
   rework has only been checked read-only on the unit (connect, list, list, QUIT).
 
-**This repo is public**, and builds are unsigned. `.env` is gitignored and unused by
+**This repo is public**, and builds have no certificate: the Mac app is only ad-hoc signed. `.env` is gitignored and unused by
 the build. `electron-builder.yml` is an allowlist, so it can't be packaged.
 
 Verify in the running app with the headless driver, not `npm run dev`: it uses a
@@ -548,8 +588,12 @@ python3 tools/phile.py ls emulator/roms/maxine-v11.01.img /SYSTEM/PROGRAMS
   and only asks for frames while someone reads. It refuses websites, including an Origin of `null`. `npm run test:link`
   checks it with GPIs, restarts and slow readers. On the Mac, 29.97 fps held for a minute with the emulator's window
   hidden, because SDL already keeps it awake. The user does the 9100 side themselves.
-- `build-ffmpeg.sh` builds a 2 MB LGPL ffmpeg with only ProRes and what feeds it, from a pinned commit on GitHub. Never add
-  `--enable-gpl`, and `vendor-emulator.mjs` refuses a build that has it.
+- `scripts/build-ffmpeg.sh` (`npm run build:ffmpeg`) builds a 2 MB LGPL ffmpeg with only ProRes and what feeds it, from a
+  pinned commit on GitHub, into `build-ffmpeg/<platform>-<arch>/` (`FFMPEG_OUT` changes it), with its licence, a notice and
+  a build key. `MAXINE_TARGET=windows` cross-compiles it into `build-ffmpeg/win32-x64/`, and the Docker Linux build uses
+  `build-ffmpeg/docker-linux-x64/`, so a native build on a newer glibc can't stand in for it. It has the same layout as the
+  BVE-9100's twin, but the licence rules differ on purpose: never add `--enable-gpl`. The script refuses it, and
+  `vendor-emulator.mjs` refuses a build whose notice has it. A checkout's app finds it in `build-ffmpeg/`.
 - To test a roll: save pages with RCD, `$f1`. It refuses an address that exists, and the default disk has 1000 and 1001.
   Then SET-UP `$ea`, ROLL `$d9`, ROLL to add a row, keypad From, CURSOR R `$8d`, keypad To, NEW LINE `$ce`, Q `$51`. ROLL
   arms it and any key starts it. CRAWL `$d8` in place of ROLL does the same for a crawl. Look at the screen between

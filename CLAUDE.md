@@ -268,6 +268,7 @@ npm run dev            # needs python3 with Pillow, numpy, fontTools
 npm run typecheck
 npm run test:headless  # build, then run scripts/headless/smoke.json with no window
 npm run test:link      # build, then check the live feed and GPIs against the emulator, also with no window
+npm run test:tab       # build, then use the machine through the MAXINE! tab, also with no window; add -- <folder> for screenshots
 npm run predist:mac | predist:win | predist:linux     # Python and the emulator
 npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
 ```
@@ -345,6 +346,15 @@ npm run dist:mac | dist:win | dist:linux | release     # unsigned installers
   paths are a read-only `.chd`, empty for the built-in default, and a folder holding `disk.chd`, `nvram/`, `cfg/` and
   `snap/`, empty for `<userData>/emulator`. Only `disk.chd` is ever deleted, by Reset. Tests set
   `MAXINE_EMULATOR_ARGS`, which is appended to MAME's arguments, plus `SDL_VIDEODRIVER=dummy`.
+- **MAXINE! tab** (2026-12-15, `MachineTab.tsx`, `src/main/screen.ts`, `screenlink.cpp`): the machine inside the app, on
+  by default (`inTab`), because macOS won't embed another program's window. MAME runs with `-video
+  none` and SDL's dummy driver, so there's no window to hide. `screen <port>` on stdin makes the driver send Prompts (each
+  field) and the second screen (each frame) as RGBA, only when the picture changed and only while the tab shows. A newer
+  picture replaces one that's waiting, so the last always arrives, and the tab acknowledges each with `machine:drawn`.
+  Input goes back on stdin: `key <index> down|up` by place in `PANEL_KEYS`, `type <hex>`, `hold <mask>`, `paste <hex>` and
+  `pointer <hex>` as `pointer_w` takes it. `take_app_keys` and `take_app_pointer` keep the order and stretch short taps and
+  clicks until the firmware has seen them. `make_layout.py` also generates `src/shared/maxineKeys.ts`, so the tab's panel
+  and the window's are one list. In the test, the arrow is drawn about 55 ms after the pointer moves.
 - Stop sends SIGTERM, which `maxine.cpp` turns into a clean exit. SDL catches that signal and posts an event MAME
   ignores, so without the driver's handler a kill never saves NVRAM. Quitting the app waits for that exit. On Windows,
   Node's `kill()` only terminates, so stdin is a pipe there and closing it is the signal: a driver thread blocks in
@@ -442,7 +452,7 @@ python3 tools/phile.py ls emulator/roms/maxine-v11.01.img /SYSTEM/PROGRAMS
   Color Edit, Video or Key, from the SECOND SCREEN key (`m_second_screen`). Right Ctrl exports Video and Key. Video and Key must stay clean of overlays. The panel's export buttons save to the
   snapshot folder and print `MAXINE_EXPORT`, then `saveExport` in `emulator.ts` asks for a folder and moves the pair,
   because Electron has a native picker everywhere and Linux has none a driver can rely on.
-- `artwork/make_layout.py` is the single key list, and generates the layout and `maxine_keys.h`. The
+- `artwork/make_layout.py` is the single key list, and generates the layouts, `maxine_keys.h` and `maxineKeys.ts`. The
   panel's right side copies a PC keyboard, with each key where its host key is, and the user chose the host keys on
   2026-11-02, so check before moving one. The cursor keys are SVG shapes, because layout text uses each system's font.
   Scroll Lock is INS ROW, so `machine_start` unbinds MAME's `UI_TOGGLE_UI`, which would turn on hotkeys like Esc to quit.

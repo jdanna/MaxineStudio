@@ -1,7 +1,7 @@
 import ui from './ui.module.css'
 import styles from './TopBar.module.css'
 
-export type Tab = 'convert' | 'upload' | 'emulator'
+export type Tab = 'convert' | 'upload' | 'emulator' | 'machine'
 
 interface Props {
   tab: Tab
@@ -25,6 +25,9 @@ export default function TopBar({ tab, onTab, status, fontCount }: Props): JSX.El
           </button>
           <button className={tab === 'emulator' ? styles.tabActive : styles.tab} onClick={() => onTab('emulator')}>
             Emulator
+          </button>
+          <button className={tab === 'machine' ? styles.tabActive : styles.tab} onClick={() => onTab('machine')}>
+            MAXINE!
           </button>
         </nav>
       </div>

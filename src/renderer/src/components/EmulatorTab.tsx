@@ -14,6 +14,8 @@ const BOTTOM_SLACK_PX = 24
 interface Props {
   settings: EmulatorConfig
   onSettings(settings: EmulatorConfig): void
+  /** Goes to the MAXINE! tab. */
+  onShow(): void
   log(text: string, kind?: LogKind): void
   setStatus(status: string): void
 }
@@ -30,7 +32,7 @@ const receiverCount = (count: number): string => `${count} receiver${count === 1
 const megabytes = (bytes: number): string => `${(bytes / 1048576).toFixed(1)} MB`
 const elapsed = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 
-export default function EmulatorTab({ settings, onSettings, log: appLog, setStatus }: Props): JSX.Element {
+export default function EmulatorTab({ settings, onSettings, onShow, log: appLog, setStatus }: Props): JSX.Element {
   const [status, setEmulatorStatus] = useState<EmulatorStatus | null>(null)
   const [lines, setLines] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -109,6 +111,7 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
     setBusy(true)
     try {
       await api.emulatorStart(settings)
+      if (settings.inTab) onShow()
     } catch (err) {
       log(`Could not start the emulator: ${errorMessage(err)}`, 'error')
     }
@@ -298,6 +301,10 @@ export default function EmulatorTab({ settings, onSettings, log: appLog, setStat
             <label className={ui.check}>
               <input type="checkbox" checked={settings.autoStart} onChange={(e) => onSettings({ ...settings, autoStart: e.target.checked })} />
               Run when the app opens
+            </label>
+            <label className={ui.check}>
+              <input type="checkbox" checked={settings.inTab} disabled={running} onChange={(e) => onSettings({ ...settings, inTab: e.target.checked })} />
+              Show in the MAXINE! tab
             </label>
             {status?.missing && <div className={`${styles.note} ${ui.hintWarn}`}>{status.missing}</div>}
           </div>

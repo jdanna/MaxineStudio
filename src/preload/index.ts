@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { CaptureState, DecklinkState, FeedState, GpiEvent, MaxineApi, NdiState, UploadProgress } from '@shared/types'
+import type { CaptureState, DecklinkState, FeedState, GpiEvent, MachineScreen, MachineStatus, MaxineApi, NdiState, UploadProgress } from '@shared/types'
 
 const api: MaxineApi = {
   platform: process.platform,
@@ -48,6 +48,19 @@ const api: MaxineApi = {
   resetEmulatorDisk: (cfg) => ipcRenderer.invoke('emulator:reset', cfg),
   readNvram: (cfg) => ipcRenderer.invoke('emulator:nvram-read', cfg),
   writeNvram: (cfg, data) => ipcRenderer.invoke('emulator:nvram-write', cfg, data),
+  machineShow: (on) => ipcRenderer.invoke('machine:show', on),
+  machineInput: (input) => ipcRenderer.send('machine:input', input),
+  machineDrawn: (screen) => ipcRenderer.send('machine:drawn', screen),
+  onMachineScreen: (listener) => {
+    const handler = (_: unknown, picture: MachineScreen): void => listener(picture)
+    ipcRenderer.on('machine:screen', handler)
+    return () => ipcRenderer.off('machine:screen', handler)
+  },
+  onMachineStatus: (listener) => {
+    const handler = (_: unknown, status: MachineStatus): void => listener(status)
+    ipcRenderer.on('machine:status', handler)
+    return () => ipcRenderer.off('machine:status', handler)
+  },
   onEmulatorLog: (listener) => {
     const handler = (_: unknown, lines: string[]): void => listener(lines)
     ipcRenderer.on('emulator:log', handler)

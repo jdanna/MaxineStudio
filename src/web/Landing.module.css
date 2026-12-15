@@ -223,6 +223,18 @@
   color: var(--text);
 }
 
+.screenshot {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: calc(100% - 80px);
+  max-width: 900px;
+  height: auto;
+  margin: 12px auto 48px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
 .features {
   position: relative;
   display: grid;
@@ -347,6 +359,10 @@
 }
 
 @media (max-width: 760px) {
+  .screenshot {
+    width: calc(100% - 32px);
+  }
+
   .features {
     grid-template-columns: 1fr;
     padding: 0 16px 48px;

@@ -1,6 +1,6 @@
 // Preloaded into the main process with `electron -r`, so the app runs with no
 // window, Dock icon or focus change and needs no test code path of its own.
-const { app, dialog } = require('electron')
+const { app, clipboard, dialog } = require('electron')
 
 app.dock?.hide()
 
@@ -24,6 +24,9 @@ dialog.showOpenDialog = async (...args) => {
   console.log(`[headless] open dialog: ${options.title} | ${folder ?? 'cancelled'}`)
   return { canceled: !folder, filePaths: folder ? [folder] : [] }
 }
+
+// A test never reads or changes the real clipboard
+clipboard.readText = async () => process.env.HEADLESS_CLIPBOARD ?? ''
 
 app.on('browser-window-created', (_, win) => {
   // index.ts creates the window show:false, then calls show() on ready-to-show

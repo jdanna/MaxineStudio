@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { ChildProcess, execFile, spawn } from 'child_process'
 import { createSocket } from 'dgram'
 import { existsSync, readFileSync } from 'fs'
@@ -7,10 +7,11 @@ import { tmpdir } from 'os'
 import { basename, isAbsolute, join } from 'path'
 import { promisify } from 'util'
 import { GPI_UDP_PORT } from '@shared/types'
-import type { DecklinkSource, DecklinkState, EmulatorConfig, EmulatorStatus, FeedState, GpiEvent, NdiState, NvramFile } from '@shared/types'
+import type { DecklinkSource, DecklinkState, EmulatorConfig, EmulatorStatus, FeedState, GpiEvent, MachineInput, MachineScreen, NdiState, NvramFile } from '@shared/types'
 import { NVRAM_SIZE } from '@shared/nvram'
 import { Capture } from './capture'
 import { Feed } from './feed'
+import { ScreenLink } from './screen'
 
 const run = promisify(execFile)
 
@@ -23,6 +24,10 @@ const CANCELLED = new Set([126, 127, 1223]) // pkexec: dialog dismissed, or not 
 const WINDOWS = process.platform === 'win32'
 const BINARY = WINDOWS ? 'maxine.exe' : 'maxine'
 const FFMPEG = WINDOWS ? 'ffmpeg.exe' : 'ffmpeg'
+// For the MAXINE! tab: no window, and nothing read from this computer's own keyboard and mouse
+const TAB_ARGS = ['-video', 'none', '-mouseprovider', 'none', '-keyboardprovider', 'none']
+const TAB_ENV = { SDL_VIDEODRIVER: 'dummy', MAXINE_EMBEDDED: '1' }
+const PASTE_LIMIT = 10000
 const WINDOWS_ADAPTER = 'MAXINE Emulator'
 // What the driver prints after an export button saves a pair to its snapshot folder. Only these digits
 // and this suffix, so a line from the emulated machine can't name a file elsewhere.
@@ -191,6 +196,14 @@ export class Emulator {
     (state) => this.send('emulator:feed', state)
   )
 
+  private inTab = false
+  private screen = new ScreenLink(
+    (line) => this.command(line),
+    (line) => this.addLine(line),
+    (picture) => this.send('machine:screen', picture),
+    (status) => this.send('machine:status', status)
+  )
+
   constructor(private win: BrowserWindow) {}
 
   get running(): boolean {
@@ -347,6 +360,33 @@ export class Emulator {
     }
   }
 
+  /** Whether the MAXINE! tab is showing. Off a Mac, the app's own shortcuts share Ctrl with the MAXINE's CNTL. */
+  async showScreen(on: boolean): Promise<void> {
+    if (process.platform !== 'darwin') this.win.webContents.setIgnoreMenuShortcuts(on)
+    await this.screen.show(on)
+  }
+
+  screenDrawn(screen: MachineScreen['screen']): void {
+    this.screen.drawn(screen)
+  }
+
+  async machineInput(input: MachineInput): Promise<void> {
+    if (!this.inTab) return
+    switch (input.kind) {
+      case 'key':
+        return this.command(`key ${Math.trunc(input.index)} ${input.down ? 'down' : 'up'}`)
+      case 'type':
+        return this.command(`type ${(input.code & 0xff).toString(16)}`)
+      case 'hold':
+        return this.command(`hold ${input.mask & 15}`)
+      case 'pointer':
+        return this.command(`pointer ${(input.value >>> 0).toString(16)}`)
+      case 'paste':
+        // The MAXINE only types ASCII, and the driver leaves out what it has no key for
+        return this.command(`paste ${Buffer.from((await clipboard.readText()).slice(0, PASTE_LIMIT).replace(/[^\r\n -~]/g, '')).toString('hex')}`)
+    }
+  }
+
   private command(line: string): void {
     if (this.child?.stdin?.writable) this.child.stdin.write(`${line}\n`)
   }
@@ -429,6 +469,7 @@ export class Emulator {
       missing: existsSync(paths.binary) ? null : app.isPackaged ? 'This build has no emulator.' : 'Run emulator/build.sh first.',
       captureMissing: existsSync(paths.ffmpeg) ? null : app.isPackaged ? 'This build has no ffmpeg.' : 'Run emulator/build-ffmpeg.sh first.',
       running: this.running,
+      inTab: this.running && this.inTab,
       network: await networkUp(),
       tapMissing: WINDOWS && !tapInstalled(),
       image: imagePath(cfg),
@@ -469,6 +510,7 @@ export class Emulator {
       '-pluginspath', paths.plugins,
       '-homepath', folder,
       '-window', '-skip_gameinfo', '-nomouse',
+      ...(cfg.inTab ? TAB_ARGS : []),
       // The headless tests run with no display
       ...(process.env['MAXINE_EMULATOR_ARGS']?.split(' ').filter(Boolean) ?? [])
     ]
@@ -476,11 +518,12 @@ export class Emulator {
     const libraryPath = [paths.lib, process.env['LD_LIBRARY_PATH']].filter(Boolean).join(':')
     const child = spawn(paths.binary, args, {
       cwd: folder,
-      env: { ...process.env, MAXINE_LOG_STDOUT: '1', ...(paths.lib ? { LD_LIBRARY_PATH: libraryPath } : {}) },
+      env: { ...process.env, MAXINE_LOG_STDOUT: '1', ...(cfg.inTab ? TAB_ENV : {}), ...(paths.lib ? { LD_LIBRARY_PATH: libraryPath } : {}) },
       stdio: ['pipe', 'pipe', 'pipe']
     })
     child.stdin?.on('error', () => {}) // a pipe that broke because it exited, which 'exit' reports
     this.child = child
+    this.inTab = cfg.inTab
     this.lastLine = ''
     this.partial = ''
     this.listing = []
@@ -512,6 +555,7 @@ export class Emulator {
     if (cfg.decklink) this.setDecklinkDevice(cfg)
     if (cfg.ndi) this.setNdi(cfg)
     this.feed.request()
+    if (cfg.inTab) this.screen.request()
     if (cfg.videoInput) await this.setVideoInput(cfg).catch((err: Error) => this.addLine(`No video input: ${err.message}`))
   }
 
@@ -624,6 +668,9 @@ export function registerEmulator(win: BrowserWindow): Emulator {
   ipcMain.handle('emulator:ndi', (_, cfg: EmulatorConfig) => emulator.setNdi(cfg))
   ipcMain.handle('emulator:feed', (_, cfg: EmulatorConfig) => emulator.setFeed(cfg))
   ipcMain.handle('emulator:gpi', (_, input: number) => emulator.gpi(input))
+  ipcMain.handle('machine:show', (_, on: boolean) => emulator.showScreen(on))
+  ipcMain.on('machine:input', (_, input: MachineInput) => emulator.machineInput(input))
+  ipcMain.on('machine:drawn', (_, screen: MachineScreen['screen']) => emulator.screenDrawn(screen))
   listenForGpi(emulator)
   ipcMain.handle('emulator:network', (_, up: boolean) => emulator.setNetwork(up))
   ipcMain.handle('emulator:nvram-read', (_, cfg: EmulatorConfig) => emulator.readNvram(cfg))

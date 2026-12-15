@@ -71,6 +71,7 @@
 #include "decklinkout.h"
 #include "fieldcapture.h"
 #include "ndiout.h"
+#include "screenlink.h"
 #endif
 #include "maxine_keys.h"
 #include "mcchip.h"
@@ -186,6 +187,70 @@ enum gpi_change { GPI_OFF, GPI_ON, GPI_PULSE };
 static std::mutex s_gpi_lock;
 static std::vector<std::pair<int, gpi_change>> s_gpi_changes;
 
+// A port to send the operator's screens to, or SCREEN_STOP, until the machine picks it up, and the one it's sending to
+static constexpr int SCREEN_STOP = -1;
+static std::atomic<int> s_screen_command{0};
+static int s_screen_port = 0;
+
+// Keys and the pointer from MAXINE! Studio's MAXINE! tab, until the machine takes them. They stay in order, because
+// a shift or CNTL applies to the key after it. The limits only matter if the machine has stopped.
+struct app_key
+{
+	enum { DOWN, UP, TYPE, HOLD, PASTE } kind;
+	int value = 0; // a panel key's index, a key code, or the keys held: CHAR, PAGE and ROW, then Shift
+	std::string text;
+};
+static constexpr size_t APP_WAITING_MAX = 1000;
+static std::mutex s_app_lock;
+static std::deque<app_key> s_app_keys;
+static std::deque<uint32_t> s_app_pointer;
+
+// A change of button stays this long, so the firmware sees a click however short it was, and a press waits up to
+// APP_PRESS_FIELDS for the firmware's arrow to get there
+static constexpr int APP_BUTTON_FIELDS = 3;
+static constexpr int APP_PRESS_FIELDS = 60;
+
+static void app_input(app_key &&key)
+{
+	std::lock_guard const lock(s_app_lock);
+	if (s_app_keys.size() < APP_WAITING_MAX)
+		s_app_keys.push_back(std::move(key));
+}
+
+// Only the last of a run of moves matters
+static void app_pointer(uint32_t data)
+{
+	static constexpr uint32_t NOT_POSITION = 0xc0003000; // no pointer, over Color Edit, and the buttons
+	std::lock_guard const lock(s_app_lock);
+	if (!s_app_pointer.empty() && !((s_app_pointer.back() ^ data) & NOT_POSITION))
+		s_app_pointer.back() = data;
+	else if (s_app_pointer.size() < APP_WAITING_MAX)
+		s_app_pointer.push_back(data);
+}
+
+// "key <panel index> down", "key <panel index> up", "type <hex key code>", "hold <mask>", "paste <hex text>" and
+// "pointer <hex>", which is as pointer_w takes it
+static void app_command(std::string const &line)
+{
+	std::string const word = line.substr(0, line.find(' '));
+	std::string const args = line.substr(std::min(word.size() + 1, line.size()));
+	if (word == "key")
+		app_input({ args.ends_with(" down") ? app_key::DOWN : app_key::UP, std::atoi(args.c_str()), {} });
+	else if (word == "type")
+		app_input({ app_key::TYPE, int(std::strtoul(args.c_str(), nullptr, 16)), {} });
+	else if (word == "hold")
+		app_input({ app_key::HOLD, std::atoi(args.c_str()), {} });
+	else if (word == "pointer")
+		app_pointer(std::strtoul(args.c_str(), nullptr, 16));
+	else if (word == "paste")
+	{
+		std::string text;
+		for (size_t i = 0; i + 1 < args.size(); i += 2)
+			text += char(std::strtoul(args.substr(i, 2).c_str(), nullptr, 16));
+		app_input({ app_key::PASTE, 0, std::move(text) });
+	}
+}
+
 // "gpi <1-8> on", "gpi <1-8> off" or "gpi <1-8>" for a closure long enough for the firmware's debounce
 static void gpi_command(std::string const &args)
 {
@@ -199,8 +264,8 @@ static void gpi_command(std::string const &args)
 }
 
 // MAXINE! Studio's commands, a line at a time: "capture <port>", "capture stop", "videoin <PNG path>",
-// "videoin off", "feed <port>", "feed off", "decklink list", "decklink <display name>", "decklink off", "ndi on", "ndi off" and the
-// GPI commands above. The low-level read
+// "videoin off", "feed <port>", "feed off", "decklink list", "decklink <display name>", "decklink off", "ndi on", "ndi off",
+// "screen <port>", "screen off", and the key, pointer and GPI commands above. The low-level read
 // matters: getchar() would hold a stream lock that exit() needs. Node can only terminate a process on
 // Windows, which loses the NVRAM, so the app closes stdin there to quit. Elsewhere it sends SIGTERM, and
 // closing means the app has gone, which shouldn't lose the machine.
@@ -246,6 +311,12 @@ static void read_commands()
 		}
 		else if (line.rfind("gpi ", 0) == 0)
 			gpi_command(line.substr(4));
+		else if (line == "screen off")
+			s_screen_command = SCREEN_STOP;
+		else if (line.rfind("screen ", 0) == 0)
+			s_screen_command = std::atoi(line.c_str() + 7);
+		else
+			app_command(line);
 		line.clear();
 	}
 #if defined(_WIN32)
@@ -459,6 +530,8 @@ private:
 	void vram_w(offs_t offset, uint16_t data, uint16_t mem_mask);
 	uint32_t prompt_update(screen_device &screen, bitmap_rgb32 &bitmap, rectangle const &cliprect);
 	uint32_t edit_update(screen_device &screen, bitmap_rgb32 &bitmap, rectangle const &cliprect);
+	void draw_prompts(bitmap_rgb32 &bitmap, rectangle const &cliprect) const;
+	void draw_second_screen(bitmap_rgb32 &bitmap, rectangle const &cliprect) const;
 
 	TIMER_CALLBACK_MEMBER(heartbeat);
 
@@ -479,6 +552,9 @@ private:
 	void list_decklinks();
 	void decklink_field();
 	void feed_field();
+	void screen_field();
+	void take_app_keys();
+	void take_app_pointer();
 	void open_ndi(bool on);
 	void ndi_field();
 #endif
@@ -499,6 +575,7 @@ private:
 	void update_crosshair();
 	void update_mouse();
 	int active_shift() const;
+	bool host_shift() const;
 	void panel_key(uint16_t code);
 	void export_outputs(bool square, std::string const &folder = std::string(), bool ask = false);
 	void set_video_input(uint8_t const *rgba, int width, int height);
@@ -619,6 +696,10 @@ private:
 	uint32_t *m_capture_frame = nullptr; // set between a frame's two fields
 	std::unique_ptr<field_capture> m_feed;
 	uint32_t *m_feed_frame = nullptr; // set between a frame's two fields
+	std::unique_ptr<screen_link> m_screen;
+	bitmap_rgb32 m_prompts_bitmap, m_second_bitmap; // what screen_field draws on
+	int m_app_press_wait = 0; // fields left for the firmware to see a change of button
+	int m_app_buttons = 0;
 	std::unique_ptr<decklink_output> m_decklink;
 	uint8_t *m_decklink_frame = nullptr; // set between a frame's two fields
 	int m_decklink_source = SHOW_COLOR_EDIT; // what the frame being filled shows
@@ -642,6 +723,8 @@ private:
 	uint32_t m_gpi_closures = 0;
 	uint64_t m_fields = 0;
 	uint32_t m_panel_last[3]{};
+	uint32_t m_app_panel[3]{}; // keys the app holds down
+	uint8_t m_app_hold = 0;    // CHAR, PAGE, ROW, Shift
 	bitmap_rgb32 m_video_input; // what the Video Input board sees
 	int m_repeat_key = -1; // index into PANEL_KEYS
 	int m_repeat_wait = 0;
@@ -804,6 +887,12 @@ void maxine_state::vram_w(offs_t offset, uint16_t data, uint16_t mem_mask)
 
 uint32_t maxine_state::prompt_update(screen_device &screen, bitmap_rgb32 &bitmap, rectangle const &cliprect)
 {
+	draw_prompts(bitmap, cliprect);
+	return 0;
+}
+
+void maxine_state::draw_prompts(bitmap_rgb32 &bitmap, rectangle const &cliprect) const
+{
 	for (int y = cliprect.min_y; y <= cliprect.max_y; y++)
 	{
 		uint16_t const *const row = &m_vram[y * VRAM_ROW_WORDS];
@@ -814,7 +903,6 @@ uint32_t maxine_state::prompt_update(screen_device &screen, bitmap_rgb32 &bitmap
 			dest[x] = (shade << 16) | (shade << 8) | shade;
 		}
 	}
-	return 0;
 }
 
 // Color Edit is the Video channel with the 34010 overlay on top, and is what an operator
@@ -823,19 +911,24 @@ uint32_t maxine_state::prompt_update(screen_device &screen, bitmap_rgb32 &bitmap
 // while the outputs are faded out.
 uint32_t maxine_state::edit_update(screen_device &screen, bitmap_rgb32 &bitmap, rectangle const &cliprect)
 {
+	draw_second_screen(bitmap, cliprect);
+	return 0;
+}
+
+void maxine_state::draw_second_screen(bitmap_rgb32 &bitmap, rectangle const &cliprect) const
+{
 	if (m_second_screen == SHOW_KEY)
 	{
 		m_fb->render_key(bitmap, cliprect);
-		return 0;
+		return;
 	}
 
 	m_fb->render_video(bitmap, cliprect, m_second_screen == SHOW_VIDEO);
 	if (m_second_screen == SHOW_VIDEO)
-		return 0;
+		return;
 
 	for (int y = cliprect.min_y; y <= cliprect.max_y; y++)
 		overlay_row(y, &bitmap.pix(y), cliprect.min_x, cliprect.max_x);
-	return 0;
 }
 
 // The 34010's overlay on one line of Color Edit, in white
@@ -874,6 +967,15 @@ void maxine_state::poll_host()
 	}
 	if (feed > 0)
 		m_feed = std::make_unique<field_capture>(feed, true);
+
+	int const screen = s_screen_command.exchange(0);
+	if (screen)
+	{
+		m_screen.reset();
+		s_screen_port = std::max(screen, 0);
+	}
+	if (screen > 0)
+		m_screen = std::make_unique<screen_link>(screen);
 
 	std::optional<std::string> video_input;
 	{
@@ -1023,6 +1125,7 @@ TIMER_CALLBACK_MEMBER(maxine_state::capture_field)
 	decklink_field();
 	ndi_field();
 	feed_field();
+	screen_field();
 
 	if (!m_capture)
 		return;
@@ -1075,6 +1178,101 @@ void maxine_state::feed_field()
 	head.unix_us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 	m_feed->submit_frame(head);
 	m_feed_frame = nullptr;
+}
+
+// The operator's screens for MAXINE! Studio's tab, at the rate MAME's own window shows Color Edit. Prompts goes every
+// field, which keeps the firmware's arrow close to the pointer.
+void maxine_state::screen_field()
+{
+	if (!m_screen)
+		return;
+	if (m_screen->failed())
+	{
+		m_screen.reset();
+		s_screen_port = 0;
+		return;
+	}
+	if (!m_prompts_bitmap.valid())
+	{
+		m_prompts_bitmap.allocate(PROMPT_RIGHT, PROMPT_BOTTOM);
+		m_second_bitmap.allocate(EDIT_RIGHT, EDIT_BOTTOM);
+	}
+
+	screen_link::status status;
+	status.shift = active_shift();
+	status.pointer_mode = m_pointer_mode;
+	status.second_screen = m_second_screen;
+	status.pointer_hidden = m_pointer_active;
+	m_screen->submit(status);
+
+	draw_prompts(m_prompts_bitmap, rectangle(PROMPT_LEFT, PROMPT_RIGHT - 1, PROMPT_TOP, PROMPT_BOTTOM - 1));
+	m_screen->submit(screen_link::PROMPTS, m_prompts_bitmap, PROMPT_LEFT, PROMPT_TOP, PROMPT_RIGHT - PROMPT_LEFT, PROMPT_BOTTOM - PROMPT_TOP);
+	if (m_lower_field)
+		return;
+	draw_second_screen(m_second_bitmap, rectangle(EDIT_LEFT, EDIT_RIGHT - 1, EDIT_TOP, EDIT_BOTTOM - 1));
+	m_screen->submit(screen_link::SECOND, m_second_bitmap, EDIT_LEFT, EDIT_TOP, EDIT_RIGHT - EDIT_LEFT, EDIT_BOTTOM - EDIT_TOP);
+}
+
+// A panel key that goes down ends the field's turn, because field_tick reads the panel after this and what follows
+// has to come after it. That also keeps a quick tap down for a field.
+void maxine_state::take_app_keys()
+{
+	std::lock_guard const lock(s_app_lock);
+	while (!s_app_keys.empty())
+	{
+		app_key const key = std::move(s_app_keys.front());
+		s_app_keys.pop_front();
+		switch (key.kind)
+		{
+		case app_key::DOWN:
+		case app_key::UP:
+			if (key.value < 0 || key.value >= int(std::size(PANEL_KEYS)))
+				break;
+			if (key.kind == app_key::UP)
+			{
+				m_app_panel[key.value / 32] &= ~(1U << (key.value % 32));
+				break;
+			}
+			m_app_panel[key.value / 32] |= 1U << (key.value % 32);
+			return;
+		case app_key::TYPE:
+			key_w(key.value);
+			break;
+		case app_key::HOLD:
+			m_app_hold = key.value;
+			break;
+		case app_key::PASTE:
+			paste_text(key.text);
+			break;
+		}
+	}
+}
+
+void maxine_state::take_app_pointer()
+{
+	if (m_app_press_wait)
+	{
+		if (!m_pointer_active || tablet_on() || m_mouse_last_buttons == m_pointer_buttons)
+			m_app_press_wait = std::min(m_app_press_wait, APP_BUTTON_FIELDS);
+		if (--m_app_press_wait)
+			return;
+	}
+
+	std::lock_guard const lock(s_app_lock);
+	while (!s_app_pointer.empty())
+	{
+		uint32_t const data = s_app_pointer.front();
+		s_app_pointer.pop_front();
+		pointer_w(data);
+		int const buttons = m_pointer_present ? m_pointer_buttons : 0;
+		bool const changed = m_pointer_present && buttons != m_app_buttons;
+		m_app_buttons = buttons;
+		if (changed)
+		{
+			m_app_press_wait = APP_PRESS_FIELDS;
+			return;
+		}
+	}
 }
 
 // The app reads these lines from stdout
@@ -1300,12 +1498,12 @@ TIMER_CALLBACK_MEMBER(maxine_state::field_tick)
 
 	gpi_tick();
 #if !defined(__EMSCRIPTEN__)
-	if (m_capture || m_feed || m_decklink || m_ndi)
+	if (m_capture || m_feed || m_screen || m_decklink || m_ndi)
 		m_capture_timer->adjust(attotime::from_ticks(FIRST_ACTIVE_LINE * RASTER_LINE_CLOCKS, 13'500'000));
 #endif
 
 #if defined(__APPLE__)
-	if (!m_export_menu_added)
+	if (!m_export_menu_added && !std::getenv("MAXINE_EMBEDDED")) // MAXINE! Studio's tab has no window to put it over
 	{
 		add_export_menu();
 		m_export_menu_added = true;
@@ -1320,17 +1518,22 @@ TIMER_CALLBACK_MEMBER(maxine_state::field_tick)
 	}
 #endif
 
+#if !defined(__EMSCRIPTEN__)
+	take_app_keys();
+	take_app_pointer();
+#endif
+
 	bool const export_pressed = m_export->read() != 0;
 	if (export_pressed && !m_export_held)
 		export_outputs(m_host_shift->read() != 0);
 	m_export_held = export_pressed;
 
-	uint32_t const held = m_host_hold->read();
+	uint32_t const held = m_host_hold->read() | (m_app_hold & 7);
 	m_held_shift = held ? std::countr_zero(held) : -1;
 
 	for (int port = 0; port < 3; port++)
 	{
-		uint32_t const keys = m_panel[port]->read();
+		uint32_t const keys = m_panel[port]->read() | m_app_panel[port];
 		for (unsigned i = 0; i < 32; i++)
 			if (BIT(keys & ~m_panel_last[port], i) && unsigned(port) * 32 + i < std::size(PANEL_KEYS))
 			{
@@ -1539,7 +1742,7 @@ void maxine_state::host_key(uint8_t data)
 	{
 	case 0x0d: data = 0xce; break; // Return is NEW LINE
 	case 0x1b: data = 0xfe; break; // Esc
-	case 0x09: data = m_host_shift->read() ? 0xe6 : 0xe5; break; // Tab
+	case 0x09: data = host_shift() ? 0xe6 : 0xe5; break; // Tab
 	case 0x08: data = 0x5e; break; // Backspace
 	case 0x0a: case 0x7f: return; // Insert and Delete, which the input ports handle
 	}
@@ -1579,6 +1782,11 @@ int maxine_state::active_shift() const
 	return (m_held_shift >= 0) ? m_held_shift : m_shift;
 }
 
+bool maxine_state::host_shift() const
+{
+	return m_host_shift->read() || BIT(m_app_hold, 3);
+}
+
 void maxine_state::panel_key(uint16_t code)
 {
 	static constexpr uint8_t SHIFT_BASE[] = { 0x88, 0x84, 0x80 }; // CHAR, PAGE, ROW
@@ -1602,7 +1810,7 @@ void maxine_state::panel_key(uint16_t code)
 	}
 	else if (code >= 0x8c && code <= 0x8f && active_shift() >= 0)
 	{
-		key_w(SHIFT_BASE[active_shift()] + (m_host_shift->read() ? 0x10 : 0) + (code - 0x8c));
+		key_w(SHIFT_BASE[active_shift()] + (host_shift() ? 0x10 : 0) + (code - 0x8c));
 	}
 	else
 		key_w(code);
@@ -2290,6 +2498,11 @@ void maxine_state::machine_start()
 		{
 			int none = 0;
 			s_feed_command.compare_exchange_strong(none, s_feed_port);
+		}
+		if (s_screen_port)
+		{
+			int none = 0;
+			s_screen_command.compare_exchange_strong(none, s_screen_port);
 		}
 		if (s_ndi_sending)
 		{

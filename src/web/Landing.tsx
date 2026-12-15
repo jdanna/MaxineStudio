@@ -1,6 +1,7 @@
 import bveIcon from './assets/bve-icon.svg'
 import icon from './assets/icon.png'
 import { changelog } from './changelog'
+import screenshot from './assets/screenshot.webp'
 import logo from './assets/retrograde-logo-only.png'
 import wordmark from './assets/wordmark.png'
 import styles from './Landing.module.css'
@@ -67,6 +68,14 @@ export default function Landing({ busy, status, saved, onStart, onReset }: Props
           </button>
         )}
       </main>
+
+      <img
+        className={styles.screenshot}
+        src={screenshot}
+        width={1580}
+        height={883}
+        alt="The emulator running Message Compose, with CHYRON MAXINE! in colour on the second screen and the key panel below"
+      />
 
       <section className={styles.features}>
         {FEATURES.map(([title, text]) => (

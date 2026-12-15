@@ -1,3 +1,6 @@
+## 1.9.0
+- The desktop app runs the MAXINE! in its own tab, with both screens and the key panel, instead of a separate window. Show in the MAXINE! tab on the Emulator tab turns it off. The browser version already works this way.
+
 ## 1.8.0
 - The desktop app streams Fill and Matte live to other programs on the same computer, such as the BVE-9100 emulator: uncompressed 720×486 video at http://127.0.0.1:49101/video, with GPI triggers in on UDP port 49100. The browser version doesn't have this.
 - The desktop app can run the emulator on launch

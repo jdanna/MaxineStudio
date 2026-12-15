@@ -114,7 +114,41 @@ export interface EmulatorConfig {
   feed: boolean
   /** Run the emulator when the app opens. */
   autoStart: boolean
+  /** Show the machine in the MAXINE! tab, not in a window of its own. */
+  inTab: boolean
 }
+
+/** A picture for the MAXINE! tab, as bytes of R, G, B, 255. The second screen is Color Edit, Video or Key. */
+export interface MachineScreen {
+  screen: 'prompts' | 'second'
+  width: number
+  height: number
+  pixels: Uint8Array
+}
+
+/** What the panel in the MAXINE! tab shows. */
+export interface MachineStatus {
+  /** The shift in effect on the cursor keys: 0-2 for CHAR, PAGE and ROW, or -1. */
+  shift: number
+  /** Indexes into POINTER_LABELS and SECOND_SCREEN_LABELS. */
+  pointerMode: number
+  secondScreen: number
+  /** The firmware's own pointer is under the host's. */
+  pointerHidden: boolean
+}
+
+/** What's typed, pressed and pointed at in the MAXINE! tab. Keys keep their order. */
+export type MachineInput =
+  /** A key on the panel, by its index in PANEL_KEYS. */
+  | { kind: 'key'; index: number; down: boolean }
+  /** A MAXINE key code. */
+  | { kind: 'type'; code: number }
+  /** The shifts held on the keyboard: 1 CHAR, 2 PAGE, 4 ROW, 8 Shift. */
+  | { kind: 'hold'; mask: number }
+  /** Packed as pointer_w in maxine.cpp takes it. */
+  | { kind: 'pointer'; value: number }
+  /** Types the clipboard. */
+  | { kind: 'paste' }
 
 /** Other programs on this computer close the MAXINE's GPI inputs by sending `gpi <1-8>` here over UDP. */
 export const GPI_UDP_PORT = 49100
@@ -177,6 +211,8 @@ export interface EmulatorStatus {
   /** Why it can't capture video, or null if it can. */
   captureMissing: string | null
   running: boolean
+  /** The running machine is in the MAXINE! tab, not in a window of its own. */
+  inTab: boolean
   network: boolean
   /** Windows only: the network needs TAP-Windows, which the user installs. */
   tapMissing: boolean
@@ -301,6 +337,13 @@ export interface MaxineApi {
   resetEmulatorDisk(cfg: EmulatorConfig): Promise<boolean>
   readNvram(cfg: EmulatorConfig): Promise<NvramFile>
   writeNvram(cfg: EmulatorConfig, data: Uint8Array): Promise<void>
+  /** Whether the MAXINE! tab is showing, which is when the emulator sends its screens. */
+  machineShow(on: boolean): Promise<void>
+  machineInput(input: MachineInput): void
+  /** The tab has drawn this screen, and can take another. */
+  machineDrawn(screen: MachineScreen['screen']): void
+  onMachineScreen(listener: (picture: MachineScreen) => void): () => void
+  onMachineStatus(listener: (status: MachineStatus) => void): () => void
   onEmulatorLog(listener: (lines: string[]) => void): () => void
   onEmulatorState(listener: (running: boolean) => void): () => void
   onEmulatorCapture(listener: (state: CaptureState) => void): () => void

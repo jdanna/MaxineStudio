@@ -6,7 +6,7 @@ A desktop app that converts fonts for the Chyron MAXINE! and other iNFiNiT! seri
 
 ![Comic Sans on a Sony CRT, with the MAXINE! control screen beside it](docs/maxine-crt.jpg)
 
-![The emulator running Message Compose](docs/emulator.png)
+![The MAXINE! tab running Message Compose](docs/emulator.png)
 
 ## Preview a font
 
@@ -34,8 +34,9 @@ when it's on the unit.
 
 ## Run the emulator
 
-The emulator is built into the app. On the Emulator tab, press Run and it opens in its own window. Start the
-network first to reach it over FTP at 10.37.0.2.
+The emulator is built into the app. On the Emulator tab, press Run and it opens in the MAXINE! tab. Start the
+network first to reach it over FTP at 10.37.0.2. To have it in its own window, such as on a second monitor, turn off
+Show in the MAXINE! tab.
 
 The Capture section records Video and Key live, as a matched pair of 59.94i ProRes files.
 

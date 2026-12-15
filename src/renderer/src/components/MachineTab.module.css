@@ -1,0 +1,84 @@
+.frame {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+  background: #000;
+}
+
+/* The shape of the emulator's own window: VIEW in shared/maxineKeys.ts */
+.machine {
+  position: relative;
+  width: min(100cqw, 100cqh * 1131 / 632);
+  aspect-ratio: 1131 / 632;
+  container-type: inline-size;
+  user-select: none;
+}
+
+.screen,
+.panel,
+.key {
+  position: absolute;
+}
+
+.screen {
+  touch-action: none;
+}
+
+.noPointer {
+  cursor: none;
+}
+
+.panel {
+  background: #262629;
+}
+
+.key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  overflow: hidden;
+  background: #4d4d52;
+  color: #edede6;
+  font-size: 0.95cqw;
+  font-weight: 500;
+  line-height: 1.15;
+  white-space: nowrap;
+  touch-action: none;
+}
+
+.key:hover {
+  background: #5a5a60;
+}
+
+.key:active {
+  background: #6c6c73;
+}
+
+.key svg {
+  height: 100%;
+  fill: currentColor;
+}
+
+.lit,
+.lit:hover {
+  background: #bf9933;
+}
+
+.stopped {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}

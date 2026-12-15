@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FontInfo, FontSource, MasterInfo, Settings } from '@shared/types'
 import ConvertTab from './components/ConvertTab'
 import EmulatorTab from './components/EmulatorTab'
+import MachineTab from './components/MachineTab'
 import LogPanel, { LogEntry, LogKind } from './components/LogPanel'
 import TopBar, { Tab } from './components/TopBar'
 import UploadTab from './components/UploadTab'
@@ -128,11 +129,20 @@ export default function App(): JSX.Element {
           />
         </div>
         <div className={styles.tabView} hidden={tab !== 'emulator'}>
-          <EmulatorTab settings={settings.emulator} onSettings={(emulator) => setSettings({ ...settings, emulator })} log={addLog} setStatus={setStatus} />
+          <EmulatorTab
+            settings={settings.emulator}
+            onSettings={(emulator) => setSettings({ ...settings, emulator })}
+            onShow={() => setTab('machine')}
+            log={addLog}
+            setStatus={setStatus}
+          />
+        </div>
+        <div className={styles.tabView} hidden={tab !== 'machine'}>
+          <MachineTab settings={settings.emulator} active={tab === 'machine'} />
         </div>
       </div>
-      {/* The Emulator tab has its own log */}
-      <LogPanel entries={log} onClear={() => setLog([])} hidden={tab === 'emulator'} />
+      {/* The Emulator tab has its own log, and the MAXINE! tab needs the room */}
+      <LogPanel entries={log} onClear={() => setLog([])} hidden={tab === 'emulator' || tab === 'machine'} />
       {dragging && (
         <div className={styles.dropOverlay}>
           <span className={styles.dropLabel}>Drop a .ttf, .otf or .ttc font</span>

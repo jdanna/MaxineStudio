@@ -1,6 +1,6 @@
 # MAXINE! Studio Emulator
 
-![The emulator running Message Compose](../docs/emulator.png)
+![The MAXINE! tab running Message Compose](../docs/emulator.png)
 
 A MAME driver that runs the Chyron MAXINE! 11.01 software. Prompts is on the left, Color Edit on the
 right, and a clickable panel of MAXINE! keys is below them.
@@ -25,6 +25,14 @@ The Emulator tab in MAXINE! Studio is the easy way to run it, on a Mac, Linux or
 running it from a checkout, except where it says Windows. In the app, the saved image, NVRAM and exports are in the
 folder shown under Saved image location, and Start network asks for your password instead of using `sudo`. On Linux,
 that needs polkit. On Windows, it's a UAC prompt, and the app is the only way to run the emulator.
+
+The app shows the machine in its MAXINE! tab, or in its own window if you turn off Show in the MAXINE! tab before
+running it. Keys, mouse and tablet work the same in both, with these differences in the tab:
+
+- The whole app window's keyboard goes to the MAXINE while the tab is showing. Command stays with your Mac.
+- Ctrl+Shift+V also pastes.
+- Right Ctrl, or Shift with it for square pixels, exports as the panel's buttons do, to a folder the app asks for.
+- The characters typed follow your keyboard's layout.
 
 On a Mac, it needs Xcode command line tools, Python 3 and SDL2 (`brew install sdl2`). On Ubuntu, it needs
 `sudo apt install libsdl2-dev libsdl2-ttf-dev libasound2-dev libpcap-dev`. The first build takes a long time.

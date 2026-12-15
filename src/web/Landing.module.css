@@ -115,22 +115,17 @@
   text-align: center;
 }
 
-/* Screened over the page, so its blacks vanish and the glow shows through, and masked so it has no edges */
+/* Prompts, screened over the page so its blacks vanish and the glow shows through, and masked so it has no edges */
 .screenshot {
   position: absolute;
-  top: 0;
-  bottom: -40px;
+  top: 8px;
   left: 50%;
-  width: 100%;
-  max-width: 1180px;
-  height: calc(100% + 40px);
-  object-fit: cover;
-  object-position: 50% 0;
+  width: min(860px, 100%);
   transform: translateX(-50%);
   filter: blur(1.5px);
   opacity: 0.3;
   mix-blend-mode: screen;
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 0%, rgba(0, 0, 0, 0.75) 40%, rgba(0, 0, 0, 0.25) 72%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 33% at 50% 31%, #000 0%, rgba(0, 0, 0, 0.8) 45%, rgba(0, 0, 0, 0.3) 75%, transparent 100%);
   pointer-events: none;
 }
 

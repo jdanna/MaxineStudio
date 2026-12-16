@@ -415,7 +415,7 @@ It calls only the npm scripts above, so a local build runs the same code. See "P
   uploads `resources/emulator/win32-x64`, and windows-2022 copies it in, runs `vendor` and `package`, installs with the
   NSIS installer (`/S`), runs `test:package` on the installed exe and uninstalls. A `v*` tag also drafts a GitHub Release.
   `actions/cache` keeps each MAME tree, keyed on the MAME commit, `emulator/patches/` and `BUILD_KEY`, and ffmpeg, keyed on
-  `scripts/build-ffmpeg.sh`. A branch can use main's caches, but not another branch's. Each MAME tree is about 0.55 GB in
+  `scripts/build-ffmpeg.sh`. A branch or tag can use main's caches, but not another branch's. Push never runs CI on `main`, so before tagging a release, run `gh workflow run package.yml --ref main` and wait for it: otherwise the tag builds cold (v1.9.1 did). GitHub drops a cache unused for 7 days. Each MAME tree is about 0.55 GB in
   the cache (1.6 GB for all three, of the repo's 10 GB). Measured on 2026-12-15: a cold run took 34 min (MAME alone 13 min
   on macos-15, 24 min on ubuntu-22.04 and 28 min for the Windows cross-compile, which also builds its Docker image), and
   a warm one 10 min. A warm run still compiles the driver's own files, because a checkout makes them newer than the

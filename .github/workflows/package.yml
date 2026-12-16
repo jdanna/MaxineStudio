@@ -1,22 +1,53 @@
 # Makes MAXINE Studio's packages for macOS, Windows and Linux, starts each one and takes a picture of it. The packages and
-# pictures are the run's artifacts. A pushed v* tag also makes a draft GitHub Release with the packages.
+# pictures are the run's artifacts.
+# It runs only when someone starts it on main: Actions > Run workflow, or `gh workflow run package.yml --ref main`. Add
+# `-f release=true` to also tag the version and publish its release, after every job passes. A push starts nothing.
+# Always use main: a run can read the caches of main and of its own branch or tag only, so main's stay warm for the next one.
 # Every build step is an npm script, so a local build runs the same code: build:emulator, build:ffmpeg, vendor, package
 # and test:package.
 # Twin: .github/workflows/package.yml in https://github.com/jdanna/BVE9100.
-# The emulator (MAME) and ffmpeg take most of the time, so both are cached. A branch can use main's cache but not another
-# branch's. Windows's emulator cross-compiles with mingw in Docker on Linux, as it does locally, and the windows job
+# The emulator (MAME) and ffmpeg take most of the time, so both are cached. Windows's emulator cross-compiles with mingw in Docker on Linux, as it does locally, and the windows job
 # packages and tests it on real Windows.
 name: Package the app
 on:
   workflow_dispatch:
-  push:
-    branches: ['package/**']
-    tags: ['v*']
+    inputs:
+      release:
+        description: Publish a release of this version (main only)
+        type: boolean
+        default: false
+# One run at a time, so two releases can't collide
+concurrency:
+  group: package
+  cancel-in-progress: false
 permissions:
   contents: read
 
 jobs:
+  # Stops a release that can't work before the builds start
+  version:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          version=$(jq -r .version package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [ "$RELEASE" = true ] || exit 0
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Release from main only, not $GITHUB_REF_NAME"; exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "::error::v$version exists already: change the version in package.json"; exit 1
+          fi
+
   package:
+    needs: version
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -122,7 +153,7 @@ jobs:
   # It waits for the whole matrix, because needs can't name one leg, but runs even when the Mac or Linux leg failed.
   windows:
     needs: package
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.package.result != 'skipped' }}
     runs-on: windows-2022
     steps:
       - run: git config --global core.autocrlf false
@@ -193,8 +224,8 @@ jobs:
           path: dist/*.png
 
   release:
-    needs: [package, windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.release
+    needs: [version, package, windows, deb-on-ubuntu-24]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -203,10 +234,18 @@ jobs:
         with:
           pattern: '{mac,linux,windows}'
           path: packages
-          merge-multiple: true
-      - name: Draft release
+      # Makes the tag too, on the commit that was built
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --generate-notes \
-            packages/*.dmg packages/*-setup.exe packages/*.AppImage packages/*.deb
+          files=()
+          for ext in .dmg -setup.exe .AppImage .deb; do
+            found=$(find packages -type f -name "*$ext")
+            [ -n "$found" ] || { echo "::error::no $ext package"; exit 1; }
+            while read -r f; do files+=("$f"); done <<< "$found"
+          done
+          printf '%s\n' "${files[@]}"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "MAXINE! Studio $VERSION" --generate-notes "${files[@]}"

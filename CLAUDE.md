@@ -279,7 +279,7 @@ npm run dist:mac | dist:win | dist:linux | release     # installers; release bui
 ```
 
 The packages: a DMG for arm64, an NSIS installer for x64, and an AppImage and a deb for x64. `.github/workflows/package.yml`
-builds and tests all of them on GitHub Actions, on `workflow_dispatch`, a pushed `v*` tag or a push to a `package/**` branch.
+builds and tests all of them on GitHub Actions, only when it is started by hand on `main`.
 It calls only the npm scripts above, so a local build runs the same code. See "Packaging" below.
 
 - `src/main/` — `index.ts` (window), `ipc.ts` (all handlers; the temp folder and
@@ -409,13 +409,16 @@ It calls only the npm scripts above, so a local build runs the same code. See "P
   can't have a setuid `chrome-sandbox`. The deb keeps the sandbox: its install script sets `chrome-sandbox` setuid where
   user namespaces fail, and `build/apparmor-profile.tpl` gives `maxine-studio-bin` the `userns` permission Ubuntu 24.04
   asks for. The AppImage uses the static runtime (`toolsets.appimage`), so it needs no libfuse2.
-- **CI** (`.github/workflows/package.yml`, the twin of the BVE-9100's): on `workflow_dispatch`, a push to `package/**` or
-  a `v*` tag. macos-15 and ubuntu-22.04 run `build:emulator`, `build:ffmpeg`, `vendor`, `package` and `test:package`.
+- **CI** (`.github/workflows/package.yml`, the twin of the BVE-9100's): only on `workflow_dispatch`;
+  a push or a tag starts nothing. Branches are for local tests. To build: `gh workflow run package.yml --ref main`. To
+  release: change the version in `package.json`, push `main`, then run the same command with `-f release=true`. macos-15 and ubuntu-22.04 run `build:emulator`, `build:ffmpeg`, `vendor`, `package` and `test:package`.
   The Linux job also installs the deb and runs the test on it. A third ubuntu-22.04 leg runs `vendor -- win32 x64` and
   uploads `resources/emulator/win32-x64`, and windows-2022 copies it in, runs `vendor` and `package`, installs with the
-  NSIS installer (`/S`), runs `test:package` on the installed exe and uninstalls. A `v*` tag also drafts a GitHub Release.
+  NSIS installer (`/S`), runs `test:package` on the installed exe and uninstalls. With `release=true`, the last job
+  tags the version and publishes the GitHub Release, after every other job passes. It has generated notes: edit them after.
   `actions/cache` keeps each MAME tree, keyed on the MAME commit, `emulator/patches/` and `BUILD_KEY`, and ffmpeg, keyed on
-  `scripts/build-ffmpeg.sh`. A branch or tag can use main's caches, but not another branch's. Push never runs CI on `main`, so before tagging a release, run `gh workflow run package.yml --ref main` and wait for it: otherwise the tag builds cold (v1.9.1 did). GitHub drops a cache unused for 7 days. Each MAME tree is about 0.55 GB in
+  `scripts/build-ffmpeg.sh`. Builds and releases both run on `main`,
+  so each one leaves its caches for the next. GitHub drops a cache unused for 7 days. Each MAME tree is about 0.55 GB in
   the cache (1.6 GB for all three, of the repo's 10 GB). Measured on 2026-12-15: a cold run took 34 min (MAME alone 13 min
   on macos-15, 24 min on ubuntu-22.04 and 28 min for the Windows cross-compile, which also builds its Docker image), and
   a warm one 10 min. A warm run still compiles the driver's own files, because a checkout makes them newer than the

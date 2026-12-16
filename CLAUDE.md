@@ -403,7 +403,7 @@ It calls only the npm scripts above, so a local build runs the same code. See "P
   `DevToolsActivePort` while it writes it, so `driver.mjs` tries a failed read again. It installs per user, in
   `%LOCALAPPDATA%\Programs\maxine-studio`. The keys, UAC, TAP and the firewall rule haven't run on real Windows yet.
 - Targets: DMG arm64, NSIS x64, AppImage x64 and deb x64, the same as the BVE-9100's. The Mac app is ad-hoc signed
-  (`mac.identity: "-"`, no hardened runtime), because Apple Silicon won't run unsigned code; `vendor-emulator.mjs` signs
+  (`mac.identity: "-"`, no hardened runtime), because Apple Silicon won't run unsigned code (1.9.0 and earlier were unsigned, and a downloaded copy said "damaged"); `vendor-emulator.mjs` signs
   the emulator's own dylibs the same way. `build/afterPackHook.js` renames the Linux binary to `maxine-studio-bin` and puts
   a shell script in its place, which adds `--no-sandbox` only inside an AppImage (`$APPIMAGE` set), because an AppImage
   can't have a setuid `chrome-sandbox`. The deb keeps the sandbox: its install script sets `chrome-sandbox` setuid where
@@ -569,7 +569,7 @@ python3 tools/phile.py ls emulator/roms/maxine-v11.01.img /SYSTEM/PROGRAMS
   `decklinkout.cpp` prints the list and exits before MAME starts (about 13 ms). `MAXINE_DECKLINK_DUMP=<file>` adds a
   `dump` device that writes the frames. Tested: the dump on Linux, no driver under Wine and in the 22.04 container, and
   the user's card listed on Windows on 2026-11-03 (1.7.0). Playout on a real card is unconfirmed everywhere. The Mac
-  build hasn't been compiled: its SDK signatures were checked by hand, and MAME's Mac OSD already links CoreFoundation.
+  build compiles on CI (macos-15, 2026-12-15), but no card has been tried on a Mac.
 - **NDI output** (`ndiout.cpp`, added 2026-11-04): Video as `MAXINE! Fill` and Key as `MAXINE! Matte`, two BGRX sources
   at 30000/1001 interleaved, from the same field sampling as capture, as the user asked. The runtime is loaded at run
   time (`NDI_RUNTIME_DIR_V6`, then the usual paths), and the few SDK structs are declared in the file, so no NDI SDK file
